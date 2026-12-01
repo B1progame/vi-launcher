@@ -164,6 +164,7 @@ impl App {
         let vendor = gpu_name.as_deref().and_then(vendor_of);
         let mut refresh = false;
         let mut goto: Option<Page> = None;
+        let mut add: Option<Pick> = None;
 
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -243,13 +244,19 @@ impl App {
                                 if button(ui, "Open on GitHub", vec2(160.0, 36.0), Kind::Ghost, true).clicked() {
                                     ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}", p.repo)));
                                 }
-                                if p.id == "victory-nvidia" {
-                                    if button(ui, "Open in Builds", vec2(150.0, 36.0), Kind::Primary, true).clicked() {
-                                        goto = Some(Page::Builds);
+                                match repos::index_of_repo(&p.repo) {
+                                    Some(_) => {
+                                        if button(ui, "Open in Builds", vec2(150.0, 36.0), Kind::Primary, true).clicked() {
+                                            goto = Some(Page::Builds);
+                                        }
+                                        chip(ui, "In your launcher", GOOD);
                                     }
-                                    chip(ui, "Supported by this launcher", GOOD);
-                                } else {
-                                    label(ui, "Not built into the launcher. Its README explains how to build it.", 12.0, MUTED);
+                                    None => {
+                                        if button(ui, "Add to launcher", vec2(170.0, 36.0), Kind::Primary, true).clicked() {
+                                            add = Some(p.clone());
+                                        }
+                                        label(ui, "Adds it to Builds: install a release or build the newest source.", 12.0, MUTED);
+                                    }
                                 }
                             });
                         });
@@ -277,6 +284,12 @@ impl App {
             std::thread::spawn(move || {
                 let _ = tx.send(Msg::Tracker(fetch()));
             });
+        }
+        if let Some(p) = add {
+            let (o, r) = p.repo.split_once('/').unwrap_or(("", ""));
+            self.add_repo(o, r, &p.name, &p.summary);
+            self.toast(format!("{} added to Builds", p.name));
+            goto = Some(Page::Builds);
         }
         if let Some(pg) = goto {
             self.page = pg;

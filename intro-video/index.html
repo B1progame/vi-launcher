@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+      #cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+      #scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+      #logoglow { position: absolute; left: 640px; top: 200px; width: 640px; height: 640px; border-radius: 50%; opacity: 0;
+        background: radial-gradient(circle, rgba(255, 140, 190, 0.65) 0%, rgba(255, 190, 120, 0.28) 38%, rgba(255, 140, 190, 0) 70%); }
+      #logo { position: absolute; left: 840px; top: 400px; width: 240px; height: 240px; opacity: 0; border-radius: 54px;
+        box-shadow: 0 0 50px 6px rgba(255, 120, 180, 0.55), 0 24px 60px rgba(40, 10, 70, 0.55); }
+      #ring { position: absolute; left: 840px; top: 400px; width: 240px; height: 240px; border-radius: 58px; opacity: 0;
+        border: 3px solid rgba(255, 235, 245, 0.95); box-shadow: 0 0 30px rgba(255, 140, 190, 0.9); }
+      #streak { position: absolute; left: 160px; top: 518px; width: 1600px; height: 4px; opacity: 0;
+        background: linear-gradient(90deg, rgba(255,255,255,0), #fff 50%, rgba(255,255,255,0)); box-shadow: 0 0 34px 10px rgba(255, 215, 235, 0.85); }
+      #flare { position: absolute; left: 760px; top: 320px; width: 400px; height: 400px; border-radius: 50%; opacity: 0;
+        background: radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(255,215,235,0.45) 30%, rgba(255,140,190,0) 70%); }
+      #burst { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+      #sub { position: absolute; left: 0; top: 690px; width: 1920px; text-align: center; opacity: 0;
+        font-family: "Montserrat", sans-serif; font-weight: 700; font-size: 28px; letter-spacing: 0.8em; padding-left: 0.8em;
+        color: #fff7fb; text-shadow: 0 2px 18px rgba(60, 10, 90, 0.9), 0 0 24px rgba(255, 120, 180, 0.8); }
+      #flash { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #fff0f6; opacity: 0; }
+      #vig { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+        background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(30,8,60,0.6) 100%); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="8.8" data-width="1920" data-height="1080">
+      <div id="cam-clip" class="clip" data-start="0" data-duration="8.8" data-track-index="1" style="position:absolute;left:0;top:0;width:1920px;height:1080px">
+        <div id="cam">
+          <svg id="scene" viewBox="0 0 1920 1080" width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="skyAg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#120628" /><stop offset="0.4" stop-color="#4a2078" /><stop offset="0.75" stop-color="#e2607e" /><stop offset="1" stop-color="#ffb06a" />
+              </linearGradient>
+              <linearGradient id="skyBg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#6f5fd0" /><stop offset="0.38" stop-color="#b58be0" /><stop offset="0.68" stop-color="#f39bc3" /><stop offset="0.92" stop-color="#ffbd8c" /><stop offset="1" stop-color="#ffd0a0" />
+              </linearGradient>
+              <radialGradient id="sunglow"><stop offset="0.35" stop-color="#ffd08a" stop-opacity="0.75" /><stop offset="0.7" stop-color="#ff9cb8" stop-opacity="0.28" /><stop offset="1" stop-color="#ff9cb8" stop-opacity="0" /></radialGradient>
+              <linearGradient id="sundisc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2b0" /><stop offset="0.6" stop-color="#ffbf72" /><stop offset="1" stop-color="#ff9a82" /></linearGradient>
+              <linearGradient id="groundg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#9a5aa6" /><stop offset="0.22" stop-color="#5a2c86" /><stop offset="1" stop-color="#1d0d40" />
+              </linearGradient>
+              <linearGradient id="reflg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9a0" stop-opacity="0.7" /><stop offset="1" stop-color="#ff9cb8" stop-opacity="0" /></linearGradient>
+              <linearGradient id="rayg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff0c8" stop-opacity="0.55" /><stop offset="1" stop-color="#fff0c8" stop-opacity="0" /></linearGradient>
+              <linearGradient id="palmFar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a88ad8" /><stop offset="1" stop-color="#7e62b8" /></linearGradient>
+              <linearGradient id="palmNear" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a4ea8" /><stop offset="1" stop-color="#3f2a78" /></linearGradient>
+              <radialGradient id="tglowg"><stop offset="0" stop-color="#ffb0d0" stop-opacity="0.6" /><stop offset="0.5" stop-color="#c79af0" stop-opacity="0.25" /><stop offset="1" stop-color="#c79af0" stop-opacity="0" /></radialGradient>
+              <radialGradient id="scrimg"><stop offset="0" stop-color="#2a0c4a" stop-opacity="0.82" /><stop offset="0.6" stop-color="#2a0c4a" stop-opacity="0.46" /><stop offset="1" stop-color="#2a0c4a" stop-opacity="0" /></radialGradient>
+              <linearGradient id="shineg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0" /><stop offset="0.5" stop-color="#fff" stop-opacity="0.95" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient>
+              <pattern id="winp" width="20" height="28" patternUnits="userSpaceOnUse"><rect x="4" y="6" width="10" height="14" fill="rgba(255,255,255,0.7)" /></pattern>
+              <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+              <filter id="soft" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="14" /></filter>
+              <clipPath id="aboveh"><rect x="0" y="0" width="1920" height="640" /></clipPath>
+              <clipPath id="gclip"><path d="M608.7 376.5Q595.4 384.1 568.9 390.1Q542.4 396.1 518.3 396.1Q456.3 396.1 422.6 365.1Q388.8 334.1 388.8 278.1Q388.8 240.6 405.9 211.5Q422.9 182.3 453.8 167.2Q484.8 152.1 526.7 152.1Q557.5 152.1 592.4 160.8V222.8Q576.1 215.4 561.1 212.5Q546.2 209.7 528.4 209.7Q499.1 209.7 481.7 227.3Q464.4 244.9 464.4 275.6Q464.4 305.1 478.9 321.7Q493.5 338.3 519.7 338.3Q531.8 338.3 537.6 337.0V303.3H492.3V249.5H608.7Z" /><path d="M776.4 211.6V392.0H704.9V211.6H638.9V156.0H843.2V211.6Z" /><path d="M1029.4 392.0 1019.1 348.6H948.6L937.4 392.0H860.6L941.9 156.0H1030.1L1106.6 392.0ZM984.7 207.3H983.0Q982.7 211.3 980.7 220.3Q978.7 229.4 960.8 298.0H1005.9L989.4 233.8Q986.0 219.7 984.7 207.3Z" /><path d="M1334.7 392.0H1254.9L1178.7 156.0H1255.2L1291.3 301.3Q1295.6 318.9 1296.0 327.7H1297.7Q1298.7 316.6 1302.8 300.3L1337.8 156.0H1411.9Z" /><path d="M1446.9 392.0V156.0H1518.0V392.0Z" /></clipPath>
+            </defs>
+
+            <rect id="skyA" x="0" y="0" width="1920" height="640" fill="url(#skyAg)" opacity="0" />
+            <rect id="skyB" x="0" y="0" width="1920" height="640" fill="url(#skyBg)" opacity="0" />
+            <g id="stars"></g>
+            <g id="clouds" filter="url(#soft)" opacity="0">
+              <ellipse cx="300" cy="170" rx="230" ry="30" fill="#ffe0f0" opacity="0.45" />
+              <ellipse cx="780" cy="110" rx="300" ry="36" fill="#ffe8f4" opacity="0.4" />
+              <ellipse cx="1270" cy="200" rx="260" ry="32" fill="#ffd8ea" opacity="0.45" />
+              <ellipse cx="1660" cy="120" rx="240" ry="28" fill="#ffe8f4" opacity="0.4" />
+              <ellipse cx="540" cy="320" rx="260" ry="26" fill="#ffd0a8" opacity="0.4" />
+              <ellipse cx="1480" cy="345" rx="300" ry="28" fill="#ffd0a8" opacity="0.4" />
+            </g>
+
+            <g clip-path="url(#aboveh)">
+              <g id="rays" opacity="0"></g>
+              <g id="sun">
+                <circle id="sunglowc" cx="960" cy="770" r="30" fill="url(#sunglow)" />
+                <circle id="sundiscc" cx="960" cy="770" r="20" fill="url(#sundisc)" />
+              </g>
+            </g>
+            <circle id="seed" cx="960" cy="640" r="4" fill="#fff" filter="url(#glow)" opacity="0" />
+
+            <g id="far"></g>
+            <g id="near"></g>
+            <g id="city"></g>
+            <rect id="floor" x="0" y="640" width="1920" height="440" fill="url(#groundg)" opacity="0" />
+            <polygon id="refl" points="925,640 995,640 1220,1080 700,1080" fill="url(#reflg)" opacity="0" />
+            <g id="shimmer"></g>
+            <g id="grid"></g>
+            <line id="hz" x1="0" y1="640" x2="1920" y2="640" stroke="#fff0d8" stroke-width="3" filter="url(#glow)" opacity="0" />
+            <g id="palms"></g>
+            <g id="birds"></g>
+
+            <ellipse id="tscrim" cx="960" cy="276" rx="860" ry="240" fill="url(#scrimg)" opacity="0" />
+            <ellipse id="tglow" cx="960" cy="276" rx="760" ry="250" fill="url(#tglowg)" opacity="0" />
+            <g id="text">
+              <g id="shadow" fill="#3a1060" opacity="0"></g>
+              <g id="mosaic" clip-path="url(#gclip)"></g>
+              <g id="outlines" fill="none" stroke="#fff6fb" stroke-width="3.6" stroke-linejoin="round" filter="url(#glow)"></g>
+              <g id="sparks"></g>
+              <g id="twinkle"></g>
+            </g>
+          </svg>
+          <div id="logoglow"></div>
+          <div id="flare"></div>
+          <div id="ring"></div>
+          <img id="logo" src="assets/logo.png" alt="" />
+          <div id="streak"></div>
+          <div id="burst"></div>
+          <div id="sub">L A U N C H E R</div>
+        </div>
+      </div>
+      <div id="vig-clip" class="clip" data-start="0" data-duration="8.8" data-track-index="2" style="position:absolute;left:0;top:0;width:1920px;height:1080px"><div id="vig"></div></div>
+      <div id="flash-clip" class="clip" data-start="0" data-duration="8.8" data-track-index="3" style="position:absolute;left:0;top:0;width:1920px;height:1080px"><div id="flash"></div></div>
+    </div>
+
+    <script>
+      const GLYPHS = {"glyphs": [{"ch": "G", "d": "M608.7 376.5Q595.4 384.1 568.9 390.1Q542.4 396.1 518.3 396.1Q456.3 396.1 422.6 365.1Q388.8 334.1 388.8 278.1Q388.8 240.6 405.9 211.5Q422.9 182.3 453.8 167.2Q484.8 152.1 526.7 152.1Q557.5 152.1 592.4 160.8V222.8Q576.1 215.4 561.1 212.5Q546.2 209.7 528.4 209.7Q499.1 209.7 481.7 227.3Q464.4 244.9 464.4 275.6Q464.4 305.1 478.9 321.7Q493.5 338.3 519.7 338.3Q531.8 338.3 537.6 337.0V303.3H492.3V249.5H608.7Z", "bbox": [388.8, 152.1, 608.7, 396.1]}, {"ch": "T", "d": "M776.4 211.6V392.0H704.9V211.6H638.9V156.0H843.2V211.6Z", "bbox": [638.9, 156.0, 843.2, 392.0]}, {"ch": "A", "d": "M1029.4 392.0 1019.1 348.6H948.6L937.4 392.0H860.6L941.9 156.0H1030.1L1106.6 392.0ZM984.7 207.3H983.0Q982.7 211.3 980.7 220.3Q978.7 229.4 960.8 298.0H1005.9L989.4 233.8Q986.0 219.7 984.7 207.3Z", "bbox": [860.6, 156.0, 1106.6, 392.0]}, {"ch": "V", "d": "M1334.7 392.0H1254.9L1178.7 156.0H1255.2L1291.3 301.3Q1295.6 318.9 1296.0 327.7H1297.7Q1298.7 316.6 1302.8 300.3L1337.8 156.0H1411.9Z", "bbox": [1178.7, 156.0, 1411.9, 392.0]}, {"ch": "I", "d": "M1446.9 392.0V156.0H1518.0V392.0Z", "bbox": [1446.9, 156.0, 1518.0, 392.0]}], "bbox": [388.8, 152.1, 1518.0, 396.1]};
+      const NS = "http://www.w3.org/2000/svg";
+      const $ = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const rgb = (c) => "#" + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+      const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+      // seeded random so every render is identical
+      const rng = ((a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; })(11);
+      const tl = gsap.timeline({ paused: true });
+      const HY = 640, SX = 960;
+      // the beats of the piece, in seconds
+      const T = { trace: 3.6, step: 0.38, dur: 1.35, build: 5.3, stamp: 6.95 };
+
+      // ---------- stars (they fade as daylight returns)
+      const stars = document.getElementById("stars");
+      for (let i = 0; i < 60; i++) {
+        const c = $("circle", { cx: Math.round(rng() * 1900), cy: Math.round(rng() * 480), r: 1 + rng() * 2, fill: "#fff", opacity: 0 }, stars);
+        tl.to(c, { opacity: 0.3 + rng() * 0.6, duration: 0.5 + rng() * 0.5, yoyo: true, repeat: 1, ease: "sine.inOut" }, 0.2 + rng() * 2.2);
+      }
+
+      // ---------- low-poly lilac hills: facets pop up from the centre outwards
+      function ridge(group, base, amp, c1, c2, delay) {
+        const pts = [], n = 20;
+        for (let i = 0; i <= n; i++) {
+          const edge = Math.abs(i / n - 0.5) * 2;
+          pts.push([(i / n) * 1920, HY - base - amp * (0.25 + 0.75 * edge) * (0.55 + rng() * 0.7)]);
+        }
+        for (let i = 0; i < n; i++) {
+          const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+          [[[x0, y0], [x1, y1], [x0, HY]], [[x1, y1], [x1, HY], [x0, HY]]].forEach((t, k) => {
+            const p = $("polygon", { points: t.map((q) => q.join(",")).join(" "), fill: rgb(mix(c1, c2, rng() * 0.9)), opacity: 0 }, group);
+            const d = Math.abs((x0 + x1) / 2 - 960) / 960 + k * 0.02;
+            tl.fromTo(p, { opacity: 0, scaleY: 0.2, svgOrigin: "960 " + HY }, { opacity: 1, scaleY: 1, svgOrigin: "960 " + HY, duration: 0.55, ease: "back.out(1.4)" }, delay + d * 0.9);
+          });
+        }
+      }
+      ridge(document.getElementById("far"), 14, 120, [128, 98, 190], [182, 150, 228], 1.2);
+      ridge(document.getElementById("near"), 0, 70, [96, 66, 156], [138, 104, 192], 1.45);
+
+      // ---------- ground: soft perspective lines that build, a sun path and glints
+      const grid = document.getElementById("grid");
+      const gl = [];
+      for (let i = -9; i <= 9; i++) {
+        const p = $("path", { d: `M960,${HY} L${960 + i * 230},1080`, pathLength: 1, "stroke-dasharray": "1 1", "stroke-dashoffset": 1, stroke: "#ffd0ea", "stroke-width": 2.2, "stroke-opacity": 0.4, fill: "none" }, grid);
+        gl.push(p);
+        tl.to(p, { strokeDashoffset: 0, duration: 0.9, ease: "power2.out" }, 1.5 + Math.abs(i) * 0.05);
+      }
+      for (let k = 0; k < 11; k++) {
+        const y = HY + 440 * Math.pow((k + 1) / 11, 2.1);
+        const p = $("path", { d: `M0,${y} L1920,${y}`, pathLength: 1, "stroke-dasharray": "1 1", "stroke-dashoffset": 1, stroke: "#ffd0ea", "stroke-width": 2.2, "stroke-opacity": 0.4, fill: "none" }, grid);
+        gl.push(p);
+        tl.to(p, { strokeDashoffset: 0, duration: 0.8, ease: "power2.out" }, 1.35 + k * 0.08);
+      }
+      const shimmer = document.getElementById("shimmer");
+      for (let i = 0; i < 22; i++) {
+        const u = (i + 1) / 23, y = HY + 440 * Math.pow(u, 1.9), half = lerp(24, 230, Math.pow(u, 1.2)) * (0.4 + rng() * 0.6);
+        const r = $("rect", { x: SX - half / 2 + (rng() - 0.5) * 40, y, width: half, height: 2 + u * 4, rx: 2, fill: "#fff3d0", opacity: 0 }, shimmer);
+        tl.to(r, { opacity: 0.35 + rng() * 0.4, duration: 0.5 + rng() * 0.5, yoyo: true, repeat: 5, ease: "sine.inOut" }, 3.0 + rng() * 2.0);
+      }
+
+      // ---------- sunrise: a seed of light grows into the sun, the horizon builds, the sky wakes up
+      tl.set("#seed", { opacity: 1 }, 0.4);
+      tl.fromTo("#seed", { attr: { r: 2 } }, { attr: { r: 10 }, duration: 0.4, ease: "power2.out" }, 0.4);
+      tl.to("#seed", { opacity: 0, duration: 0.3 }, 0.95);
+      tl.fromTo("#hz", { opacity: 0, scaleX: 0, svgOrigin: "960 " + HY }, { opacity: 1, scaleX: 1, svgOrigin: "960 " + HY, duration: 1.0, ease: "power3.out" }, 0.7);
+      tl.fromTo("#sundiscc", { attr: { cy: 770, r: 20 } }, { attr: { cy: 470, r: 230 }, duration: 1.7, ease: "power3.out" }, 0.8);
+      tl.fromTo("#sunglowc", { attr: { cy: 770, r: 30 } }, { attr: { cy: 470, r: 620 }, duration: 1.9, ease: "power3.out" }, 0.8);
+      tl.fromTo("#sun", { opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.8);
+      tl.to("#skyA", { opacity: 1, duration: 1.5, ease: "power1.out" }, 0.9);
+      tl.fromTo("#floor", { opacity: 0 }, { opacity: 1, duration: 1.0 }, 1.3);
+
+      // ---------- the sun sinks behind the city and golden hour takes over: the look of the game
+      tl.to("#sundiscc", { attr: { cy: 610, r: 250 }, duration: 1.4, ease: "power2.inOut" }, 2.5);
+      tl.to("#sunglowc", { attr: { cy: 610 }, duration: 1.4, ease: "power2.inOut" }, 2.5);
+      tl.to("#skyA", { opacity: 0, duration: 1.3 }, 2.7);
+      tl.to("#skyB", { opacity: 1, duration: 1.3 }, 2.7);
+      tl.to("#stars", { opacity: 0, duration: 0.9 }, 2.7);
+      tl.to("#clouds", { opacity: 1, duration: 1.2 }, 3.0);
+      tl.to("#clouds", { x: 70, duration: 8.8, ease: "none" }, 0);
+      tl.to("#refl", { opacity: 1, duration: 1.0 }, 3.0);
+      // sun rays fan out from behind the skyline
+      const rays = document.getElementById("rays");
+      for (let i = 0; i < 9; i++) {
+        const a = (-72 + i * 18) * Math.PI / 180, w = 0.05 + rng() * 0.05;
+        const L = 1100, cx0 = SX, cy0 = 610;
+        $("polygon", { points: `${cx0},${cy0} ${cx0 + Math.sin(a - w) * L},${cy0 - Math.cos(a - w) * L} ${cx0 + Math.sin(a + w) * L},${cy0 - Math.cos(a + w) * L}`, fill: "url(#rayg)" }, rays);
+      }
+      tl.to("#rays", { opacity: 0.55, duration: 1.4, ease: "power2.out" }, 3.0);
+      gsap.set("#rays", { svgOrigin: `${SX} 610` });
+      tl.fromTo("#rays", { rotation: -3 }, { rotation: 3, duration: 8.8, ease: "none" }, 0);
+
+      // ---------- pastel Art Deco skyline with lit window grids and shaded side faces
+      const city = document.getElementById("city");
+      const PASTELS = [[245, 166, 200], [184, 160, 232], [156, 199, 242], [255, 194, 154], [232, 176, 216], [170, 188, 240]];
+      let cx = -20;
+      const bld = [];
+      while (cx < 1940) {
+        const w = 66 + rng() * 60, centre = Math.abs(cx + w / 2 - SX) < 330;
+        const h = centre ? 70 + rng() * 80 : 120 + rng() * 210;
+        const col = PASTELS[Math.floor(rng() * PASTELS.length)];
+        const g = $("g", {}, city);
+        $("rect", { x: cx, y: HY - h, width: w, height: h, fill: rgb(col) }, g);
+        $("polygon", { points: `${cx + w},${HY - h} ${cx + w + 16},${HY - h + 12} ${cx + w + 16},${HY} ${cx + w},${HY}`, fill: rgb(mix(col, [90, 60, 150], 0.45)) }, g);
+        $("rect", { x: cx + w * 0.18, y: HY - h - 22, width: w * 0.64, height: 22, fill: rgb(mix(col, [255, 255, 255], 0.25)) }, g);
+        $("rect", { x: cx + w * 0.4, y: HY - h - 44, width: w * 0.2, height: 22, fill: rgb(mix(col, [255, 255, 255], 0.35)) }, g);
+        $("rect", { x: cx, y: HY - h, width: w, height: h, fill: "url(#winp)", opacity: 0.5 }, g);
+        bld.push({ g, d: Math.abs(cx - SX) / 1920 });
+        cx += w + 10 + rng() * 16;
+      }
+      bld.forEach((o) => {
+        tl.fromTo(o.g, { opacity: 0, scaleY: 0, svgOrigin: "960 " + HY }, { opacity: 1, scaleY: 1, svgOrigin: "960 " + HY, duration: 0.8, ease: "power3.out" }, 2.9 + o.d * 0.7);
+      });
+
+      // ---------- lavender palm trees with feathered fronds that grow and then sway
+      const palms = document.getElementById("palms");
+      function frondPath(C, deg, L) {
+        const a = deg * Math.PI / 180, d = [Math.cos(a), Math.sin(a)];
+        const P1 = [C[0] + d[0] * L * 0.5, C[1] + d[1] * L * 0.5 - L * 0.3], P2 = [C[0] + d[0] * L, C[1] + d[1] * L + L * 0.22];
+        const N = 13, S = [];
+        for (let i = 0; i <= N; i++) { const t = i / N, u = 1 - t; S.push([u * u * C[0] + 2 * u * t * P1[0] + t * t * P2[0], u * u * C[1] + 2 * u * t * P1[1] + t * t * P2[1]]); }
+        let s = "";
+        const f = (v) => v.toFixed(1);
+        for (let i = 0; i < N; i++) {
+          const a0 = S[i], a1 = S[i + 1], tx = a1[0] - a0[0], ty = a1[1] - a0[1], m = Math.hypot(tx, ty) || 1, nx = -ty / m, ny = tx / m;
+          const t = i / N, len = L * 0.13 * Math.pow(Math.sin(Math.PI * Math.min(1, t + 0.08)), 0.75) * (1 - 0.25 * t), dr = len * 0.7;
+          s += `M${f(a0[0])},${f(a0[1])} L${f(a0[0] + nx * len)},${f(a0[1] + ny * len + dr)} L${f(a1[0])},${f(a1[1])} Z M${f(a0[0])},${f(a0[1])} L${f(a0[0] - nx * len)},${f(a0[1] - ny * len + dr)} L${f(a1[0])},${f(a1[1])} Z `;
+        }
+        return s;
+      }
+      function palm(cx, baseY, h, lean, scale, delay, fill, rim) {
+        const g = $("g", {}, palms);
+        const trunk = $("g", {}, g);
+        const N = 14, cl = [];
+        for (let i = 0; i <= N; i++) { const u = i / N; cl.push([cx + lean * (u * u * (3 - 2 * u)) + Math.sin(u * 5) * 6 * scale, baseY - h * u, lerp(26, 9, u) * scale]); }
+        let left = "", right = "";
+        cl.forEach((p) => { left += `${p[0] - p[2] / 2},${p[1]} `; });
+        cl.slice().reverse().forEach((p) => { right += `${p[0] + p[2] / 2},${p[1]} `; });
+        $("polygon", { points: left + right, fill, stroke: rim, "stroke-width": 1.4 }, trunk);
+        const C = [cl[N][0], cl[N][1]];
+        const angs = [-176, -158, -140, -120, -100, -80, -60, -40, -20, -2, 16, 164];
+        angs.forEach((deg, k) => {
+          const L = (230 + rng() * 80) * scale * (k === 4 || k === 5 ? 0.78 : 1);
+          const sway = $("g", {}, g), fg = $("g", {}, sway);
+          $("path", { d: frondPath(C, deg, L), fill, stroke: rim, "stroke-width": 1.1 }, fg);
+          const org = `${C[0]} ${C[1]}`;
+          tl.fromTo(fg, { opacity: 0, scale: 0.05, rotation: k % 2 ? 45 : -45, svgOrigin: org }, { opacity: 1, scale: 1, rotation: 0, svgOrigin: org, duration: 0.8, ease: "back.out(1.4)" }, delay + 0.6 + k * 0.06);
+          tl.fromTo(sway, { rotation: -2.4, svgOrigin: org }, { rotation: 2.4, svgOrigin: org, duration: 1.7 + (k % 3) * 0.25, yoyo: true, repeat: 3, ease: "sine.inOut" }, delay + 1.5);
+        });
+        tl.fromTo(trunk, { opacity: 0, scaleY: 0, svgOrigin: `${cx} ${baseY}` }, { opacity: 1, scaleY: 1, svgOrigin: `${cx} ${baseY}`, duration: 1.0, ease: "power3.out" }, delay);
+      }
+      palm(470, 905, 340, 40, 0.62, 3.1, "url(#palmFar)", "rgba(255,170,210,0.45)");
+      palm(1460, 905, 380, -45, 0.66, 3.15, "url(#palmFar)", "rgba(255,170,210,0.45)");
+      palm(190, 1020, 660, 70, 1.0, 3.0, "url(#palmNear)", "rgba(255,150,200,0.4)");
+      palm(1745, 1020, 610, -60, 0.95, 3.05, "url(#palmNear)", "rgba(255,150,200,0.4)");
+
+      // ---------- seagulls drifting across the sky, wings beating
+      const birds = document.getElementById("birds");
+      for (let i = 0; i < 7; i++) {
+        const x = 150 + rng() * 520, y = 90 + rng() * 190, s = 0.7 + rng() * 0.9;
+        const drift = $("g", {}, birds), b = $("path", { d: "M-16,2 Q-8,-9 0,1 Q8,-9 16,2", fill: "none", stroke: "#fffaf6", "stroke-width": 2.6, "stroke-linecap": "round", opacity: 0 }, drift);
+        gsap.set(b, { x, y, scale: s, svgOrigin: `${x} ${y}` });
+        tl.to(b, { opacity: 0.95, duration: 0.6 }, 3.5 + rng() * 0.9);
+        tl.to(drift, { x: 120 + rng() * 80, y: -20 - rng() * 30, duration: 5.3, ease: "none" }, 3.6);
+        tl.fromTo(b, { scaleY: s }, { scaleY: s * -0.35, svgOrigin: `${x} ${y}`, duration: 0.42 + rng() * 0.2, yoyo: true, repeat: 11, ease: "sine.inOut" }, 3.7 + rng() * 0.4);
+      }
+
+      // ---------- title: a spark traces each letter slowly, then the letters build up from low-poly facets
+      const outlines = document.getElementById("outlines");
+      const sparks = document.getElementById("sparks");
+      const shadowG = document.getElementById("shadow");
+      const glyphEls = GLYPHS.glyphs.map((g) => {
+        $("path", { d: g.d, transform: "translate(6,9)" }, shadowG);
+        return $("path", { d: g.d, pathLength: 1, "stroke-dasharray": "1 1", "stroke-dashoffset": 1 }, outlines);
+      });
+      glyphEls.forEach((p, k) => {
+        const L = p.getTotalLength();
+        const trail = [];
+        for (let j = 0; j < 12; j++) trail.push($("circle", { r: Math.max(1.5, 10 - j * 0.7), fill: j < 2 ? "#fff" : "#ffc2dc", opacity: 0 }, sparks));
+        const starH = $("line", { stroke: "#fff", "stroke-width": 2.4, opacity: 0, filter: "url(#glow)" }, sparks);
+        const starV = $("line", { stroke: "#fff", "stroke-width": 2.4, opacity: 0, filter: "url(#glow)" }, sparks);
+        const o = { u: 0 };
+        const st = T.trace + k * T.step;
+        tl.to(p, { strokeDashoffset: 0, duration: T.dur, ease: "sine.inOut" }, st);
+        tl.to(o, {
+          u: 1, duration: T.dur, ease: "sine.inOut",
+          onUpdate() {
+            const live = o.u > 0 && o.u < 1;
+            trail.forEach((c, j) => {
+              const q = p.getPointAtLength(Math.max(0, o.u - j * 0.012) * L);
+              c.setAttribute("cx", q.x); c.setAttribute("cy", q.y);
+              c.setAttribute("opacity", live ? String(1 - j / 13) : "0");
+            });
+            const h = p.getPointAtLength(o.u * L), s = 20 + 8 * Math.sin(o.u * 40);
+            starH.setAttribute("x1", h.x - s); starH.setAttribute("x2", h.x + s); starH.setAttribute("y1", h.y); starH.setAttribute("y2", h.y);
+            starV.setAttribute("x1", h.x); starV.setAttribute("x2", h.x); starV.setAttribute("y1", h.y - s); starV.setAttribute("y2", h.y + s);
+            starH.setAttribute("opacity", live ? "0.9" : "0"); starV.setAttribute("opacity", live ? "0.9" : "0");
+          },
+        }, st);
+      });
+      tl.to("#tscrim", { opacity: 1, duration: 1.0, ease: "power2.out" }, T.trace - 0.5);
+      tl.to("#shadow", { opacity: 0.8, duration: 1.4, ease: "power2.out" }, T.build);
+
+      // low-poly mosaic clipped to the letters: cream, pink, lilac
+      const mosaic = document.getElementById("mosaic");
+      const [bx0, by0, bx1, by1] = GLYPHS.bbox;
+      const cell = 36, cols = Math.ceil((bx1 - bx0) / cell) + 2, rows = Math.ceil((by1 - by0) / cell) + 2;
+      const jit = {};
+      const node = (r, c) => { const k = r + "_" + c; if (!jit[k]) jit[k] = [bx0 - cell + c * cell + (rng() - 0.5) * 16, by0 - cell + r * cell + (rng() - 0.5) * 16]; return jit[k]; };
+      const grad = (t) => (t < 0.5 ? mix([255, 244, 222], [255, 168, 204], t / 0.5) : mix([255, 168, 204], [170, 146, 245], (t - 0.5) / 0.5));
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const a = node(r, c), b = node(r, c + 1), d = node(r + 1, c), e = node(r + 1, c + 1);
+        [[a, b, d], [b, e, d]].forEach((t) => {
+          const cy = (t[0][1] + t[1][1] + t[2][1]) / 3, cxx = (t[0][0] + t[1][0] + t[2][0]) / 3;
+          const base = grad(Math.min(1, Math.max(0, (cy - by0) / (by1 - by0))));
+          const shade = rng() < 0.5 ? mix(base, [255, 255, 255], rng() * 0.25) : mix(base, [120, 60, 160], rng() * 0.22);
+          const p = $("polygon", { points: t.map((q) => q.join(",")).join(" "), fill: rgb(shade), opacity: 0 }, mosaic);
+          const dd = (by1 - cy) / (by1 - by0);
+          tl.fromTo(p, { opacity: 0, scale: 0.1, svgOrigin: `${cxx} ${cy}` }, { opacity: 1, scale: 1, svgOrigin: `${cxx} ${cy}`, duration: 0.4, ease: "back.out(1.8)" }, T.build + dd * 1.1 + rng() * 0.2);
+        });
+      }
+      glyphEls.forEach((p) => tl.to(p, { attr: { "stroke-width": 2.2 }, duration: 0.8 }, T.stamp));
+      tl.to("#tglow", { opacity: 1, duration: 1.2, ease: "power2.out" }, T.build + 0.5);
+      tl.to("#tglow", { opacity: 0.6, duration: 0.9, yoyo: true, repeat: 1, ease: "sine.inOut" }, T.stamp + 1.0);
+
+      // ---------- the stamp: flash, flare, your logo punches in, shockwave, burst of sparks, camera shake
+      const shine = $("rect", { x: bx0 - 300, y: by0 - 20, width: 120, height: by1 - by0 + 40, fill: "url(#shineg)", transform: "skewX(-16)" }, mosaic);
+      tl.to("#flash", { opacity: 0.55, duration: 0.05 }, T.stamp).to("#flash", { opacity: 0, duration: 0.3, ease: "power2.out" }, T.stamp + 0.05);
+      tl.fromTo(shine, { attr: { x: bx0 - 300 } }, { attr: { x: bx1 + 200 }, duration: 0.9, ease: "power1.inOut" }, T.stamp + 0.05);
+      tl.fromTo("#logo", { opacity: 0, scale: 1.7 }, { opacity: 1, scale: 1, duration: 0.8, ease: "back.out(1.5)" }, T.stamp);
+      tl.fromTo("#logoglow", { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 1.0, ease: "power2.out" }, T.stamp);
+      tl.fromTo("#flare", { opacity: 0, scale: 0.2 }, { opacity: 1, scale: 1.3, duration: 0.18, ease: "power2.out" }, T.stamp).to("#flare", { opacity: 0, scale: 2.2, duration: 0.6, ease: "power2.out" }, T.stamp + 0.18);
+      tl.fromTo("#ring", { scale: 0.5, opacity: 0 }, { scale: 0.5, opacity: 0.95, duration: 0.01 }, T.stamp).to("#ring", { scale: 3.2, opacity: 0, duration: 1.0, ease: "power2.out" }, T.stamp + 0.01);
+      tl.fromTo("#streak", { scaleX: 0, opacity: 0 }, { scaleX: 0.05, opacity: 1, duration: 0.01 }, T.stamp).to("#streak", { scaleX: 1, opacity: 0, duration: 0.8, ease: "power3.out" }, T.stamp + 0.01);
+      const burst = document.getElementById("burst");
+      for (let i = 0; i < 56; i++) {
+        const a = rng() * Math.PI * 2, r = 220 + rng() * 520, sz = 4 + Math.round(rng() * 6);
+        const col = ["#ff8fbf", "#ffc27a", "#ffffff", "#c9a8ff"][i % 4];
+        const d = document.createElement("div");
+        d.id = "bp" + i;
+        d.style.cssText = `position:absolute;left:${960 - sz / 2}px;top:${520 - sz / 2}px;width:${sz}px;height:${sz}px;border-radius:50%;background:${col};box-shadow:0 0 12px 2px ${col};opacity:0;`;
+        burst.appendChild(d);
+        tl.fromTo(d, { x: 0, y: 0, opacity: 0, scale: 1 }, { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.7, opacity: 1, scale: 0.4, duration: 0.25, ease: "power2.out" }, T.stamp + 0.02);
+        tl.to(d, { x: Math.cos(a) * r * 1.5, y: Math.sin(a) * r * 1.05 + 40, opacity: 0, duration: 0.9 + rng() * 0.5, ease: "power1.out" }, T.stamp + 0.27);
+      }
+      tl.to("#cam", { x: 18, y: -10, duration: 0.03 }, T.stamp).to("#cam", { x: -14, y: 9, duration: 0.04 }, T.stamp + 0.03)
+        .to("#cam", { x: 9, y: -5, duration: 0.04 }, T.stamp + 0.07).to("#cam", { x: -4, y: 2, duration: 0.05 }, T.stamp + 0.11).to("#cam", { x: 0, y: 0, duration: 0.1 }, T.stamp + 0.16);
+
+      // sparkles settle around the title and the subtitle follows
+      const tw = document.getElementById("twinkle");
+      for (let i = 0; i < 46; i++) {
+        const c = $("circle", { cx: bx0 - 60 + rng() * (bx1 - bx0 + 120), cy: by0 - 50 + rng() * (by1 - by0 + 100), r: 1.5 + rng() * 2.6, fill: i % 2 ? "#fff" : "#ffd9ec", opacity: 0, filter: "url(#glow)" }, tw);
+        tl.to(c, { opacity: 0.9, duration: 0.35 + rng() * 0.4, yoyo: true, repeat: 1, ease: "sine.inOut" }, T.stamp + 0.3 + rng() * 1.3);
+      }
+      tl.fromTo("#sub", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, T.stamp + 0.8);
+
+      // depth: the layers drift at different speeds as the camera slowly pushes in
+      gsap.set(["#far", "#near", "#city", "#palms", "#grid"], { svgOrigin: "960 " + HY });
+      tl.to("#far", { scale: 1.05, duration: 8.8, ease: "none" }, 0);
+      tl.to("#near", { scale: 1.09, duration: 8.8, ease: "none" }, 0);
+      tl.to("#city", { scale: 1.11, duration: 8.8, ease: "none" }, 0);
+      tl.to("#palms", { scale: 1.2, duration: 8.8, ease: "none" }, 0);
+      tl.to("#grid", { scale: 1.1, duration: 8.8, ease: "none" }, 0);
+      tl.fromTo("#cam", { scale: 1, transformOrigin: "50% 40%" }, { scale: 1.07, duration: 8.8, ease: "none" }, 0);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

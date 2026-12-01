@@ -29,13 +29,7 @@ pub struct Head {
 /// Newest commit on the default branch.
 pub fn fetch_head(repo: &RepoDef) -> Result<Head, String> {
     let url = format!("https://api.github.com/repos/{}/{}/commits?per_page=1", repo.owner, repo.repo);
-    let mut resp = net::agent()
-        .get(&url)
-        .header("User-Agent", "vi-launcher")
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| format!("GitHub request failed: {e}"))?;
-    let v: serde_json::Value = resp.body_mut().read_json().map_err(|e| e.to_string())?;
+    let v = net::github_json(&format!("head-{}", repo.id), 600, &url)?;
     let c = v.get(0).ok_or("No commits found")?;
     Ok(Head {
         sha: c["sha"].as_str().unwrap_or("").chars().take(7).collect(),
@@ -124,7 +118,7 @@ pub fn build_newest(
         }
     }
 
-    let src = data_dir().join("src").join(repo.id);
+    let src = data_dir().join("src").join(&repo.id);
     fs::create_dir_all(src.parent().unwrap_or(&src)).map_err(|e| e.to_string())?;
     let url = format!("https://github.com/{}/{}", repo.owner, repo.repo);
 
@@ -161,8 +155,8 @@ pub fn build_newest(
         return Err("Could not read the commit id".into());
     }
     let tag = format!("src-{sha}");
-    let out = net::build_dir(repo.id, &tag);
-    if net::find_exe(&out, repo.exes).is_some() {
+    let out = net::build_dir(&repo.id, &tag);
+    if net::find_exe(&out, &repo.exes).is_some() {
         step("This commit is already built", 1.0);
         return Ok(tag);
     }
@@ -183,9 +177,17 @@ pub fn build_newest(
         if repo.id == "foxhound" {
             c = Command::new("powershell");
             c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts\\build-launcher.ps1", "-Package"]);
-        } else {
+        } else if src.join("Cargo.toml").is_file() {
             c = Command::new("cargo");
-            c.args(["build", "--release", "--locked", "-p", "victory"]);
+            c.args(["build", "--release"]);
+            if src.join("Cargo.lock").is_file() {
+                c.arg("--locked");
+            }
+            if src.join("apps").join("victory").join("Cargo.toml").is_file() {
+                c.args(["-p", "victory"]);
+            }
+        } else {
+            return Err("This project does not use Cargo, so the launcher cannot build it automatically. Open its GitHub page for build steps.".into());
         }
         c.current_dir(&src);
         run(c, cancel, &mut counting)?
@@ -200,11 +202,24 @@ pub fn build_newest(
         copy_dir(&src.join("target").join("foxhound-windows-x64"), &out).map_err(|e| e.to_string())?;
     } else {
         fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-        fs::copy(src.join("target").join("release").join("victory.exe"), out.join("victory.exe"))
-            .map_err(|e| format!("Build finished but victory.exe was not produced: {e}"))?;
+        let rel = src.join("target").join("release");
+        let mut copied = 0;
+        for e in fs::read_dir(&rel).map_err(|e| format!("No build output: {e}"))?.flatten() {
+            let p = e.path();
+            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
+            if p.is_file() && (ext == "exe" || ext == "dll") {
+                if let Some(n) = p.file_name() {
+                    fs::copy(&p, out.join(n)).map_err(|e| e.to_string())?;
+                    copied += 1;
+                }
+            }
+        }
+        if copied == 0 {
+            return Err("The build finished but produced no program.".into());
+        }
     }
-    if net::find_exe(&out, repo.exes).is_none() {
-        return Err(format!("Build finished but {} was not found", repo.exes[0]));
+    if net::find_exe(&out, &repo.exes).is_none() {
+        return Err("The build finished but produced no program.".into());
     }
     step("Done", 1.0);
     Ok(tag)

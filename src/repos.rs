@@ -1,0 +1,95 @@
+//! The list of build projects the launcher knows: two built in, plus any the user adds from Discover.
+//! Kept as a small global so worker threads can look a project up by index.
+
+use std::sync::{Arc, OnceLock, RwLock};
+
+pub struct Repo {
+    pub id: String,
+    pub owner: String,
+    pub repo: String,
+    pub title: String,
+    pub tagline: String,
+    /// Program names to look for after an install. Empty means "the biggest .exe it ships".
+    pub exes: Vec<String>,
+    pub builtin: bool,
+}
+
+static LIST: OnceLock<RwLock<Vec<Arc<Repo>>>> = OnceLock::new();
+
+fn defaults() -> Vec<Arc<Repo>> {
+    vec![
+        Arc::new(Repo {
+            id: "foxhound".into(),
+            owner: "readmet3xt-lab".into(),
+            repo: "foxhound".into(),
+            title: "Foxhound".into(),
+            tagline: "VIctory fork for NVIDIA RTX. DLSS Super Resolution, Frame Generation, native 1440p.".into(),
+            exes: vec!["Foxhound.exe".into()],
+            builtin: true,
+        }),
+        Arc::new(Repo {
+            id: "victory-nvidia".into(),
+            owner: "trustno1-coder".into(),
+            repo: "VIctory-NVIDIA".into(),
+            title: "VIctory NVIDIA".into(),
+            tagline: "VIctory tuned for RTX. DLSS, frame generation 2x-6x, F1 settings menu, F3 stats.".into(),
+            exes: vec!["victory.exe".into()],
+            builtin: true,
+        }),
+    ]
+}
+
+fn list() -> &'static RwLock<Vec<Arc<Repo>>> {
+    LIST.get_or_init(|| RwLock::new(defaults()))
+}
+
+pub fn len() -> usize {
+    list().read().map(|l| l.len()).unwrap_or(0)
+}
+
+pub fn get(i: usize) -> Arc<Repo> {
+    list().read().expect("repo list")[i].clone()
+}
+
+pub fn all() -> Vec<Arc<Repo>> {
+    list().read().map(|l| l.clone()).unwrap_or_default()
+}
+
+pub fn index_of_id(id: &str) -> Option<usize> {
+    list().read().ok()?.iter().position(|r| r.id == id)
+}
+
+/// "owner/name", case-insensitive.
+pub fn index_of_repo(owner_repo: &str) -> Option<usize> {
+    let want = owner_repo.to_lowercase();
+    list()
+        .read()
+        .ok()?
+        .iter()
+        .position(|r| format!("{}/{}", r.owner, r.repo).to_lowercase() == want)
+}
+
+fn make_id(repo: &str) -> String {
+    repo.to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+/// Adds a project (or returns the existing one) and gives back its index.
+pub fn add(owner: &str, repo: &str, title: &str, tagline: &str) -> usize {
+    if let Some(i) = index_of_repo(&format!("{owner}/{repo}")) {
+        return i;
+    }
+    let mut l = list().write().expect("repo list");
+    l.push(Arc::new(Repo {
+        id: make_id(repo),
+        owner: owner.into(),
+        repo: repo.into(),
+        title: title.into(),
+        tagline: tagline.chars().take(160).collect(),
+        exes: Vec::new(),
+        builtin: false,
+    }));
+    l.len() - 1
+}

@@ -5,3 +5,9 @@
 diagnostics-*.zip
 /assets/backgrounds/*
 !/assets/backgrounds/README.txt
+/intro-video/.hyperframes/
+/intro-video/renders/
+/intro-video/node_modules/
+/intro-video/CLAUDE.md
+/intro-video/AGENTS.md
+/intro-video/glyphs.json

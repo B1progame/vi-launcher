@@ -11,7 +11,22 @@ pub struct Best {
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
+pub struct ExtraRepo {
+    pub owner: String,
+    pub repo: String,
+    pub title: String,
+    #[serde(default)]
+    pub tagline: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Config {
+    #[serde(default)]
+    pub extra_repos: Vec<ExtraRepo>,
+    #[serde(default)]
+    pub skip_intro: bool,
+    #[serde(default)]
+    pub auto_update_builds: bool,
     pub game_dir: String,
     pub active_repo: String,
     pub active_tag: HashMap<String, String>,

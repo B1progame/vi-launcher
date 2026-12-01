@@ -196,18 +196,14 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
         let idx = (t / slot) as usize % n;
         let local = t % slot;
         let par = mouse
-            .map(|m| (m - full.center()) / full.size() * -22.0)
+            .map(|m| (m - full.center()) / full.size() * -14.0)
             .unwrap_or(vec2(0.0, 0.0));
         let draw = |tex: &TextureHandle, local: f32, a: f32| {
-            let zoom = 1.08 + 0.06 * (local / slot) + 0.30 * focus;
+            // cover the window with no extra zoom: a hair of drift and parallax, never enough to crop the art
+            let drift = 1.035 + 0.02 * (local / slot);
             let ts = tex.size_vec2();
-            let scale = (full.width() / ts.x).max(full.height() / ts.y) * zoom;
-            let size = ts * scale;
-            let max_shift = ((size.x - full.width()) / 2.0 - 26.0).max(0.0);
-            let shift = (full.width() * 0.0 * focus).min(max_shift);
-            let max_y = ((size.y - full.height()) / 2.0 - 26.0).max(0.0);
-            let shift_y = -(132.0 * focus).min(max_y);
-            let r = Rect::from_center_size(full.center() + par + vec2(shift, shift_y), size);
+            let scale = (full.width() / ts.x).max(full.height() / ts.y) * drift;
+            let r = Rect::from_center_size(full.center() + par, ts * scale);
             p.with_clip_rect(full).image(
                 tex.id(),
                 r,
@@ -221,7 +217,33 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
             draw(list[(idx + 1) % n], 0.0, (local - (slot - 1.4)) / 1.4);
         }
         // tint the photo into the launcher palette and dim it
-        p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(12, 5, 30, (205.0 - 140.0 * focus) as u8));
+        p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(12, 5, 30, (205.0 - 150.0 * focus) as u8));
+        if focus > 0.01 {
+            // a soft glow breathing behind the logo
+            let c = pos2(full.center().x + par.x * 0.6, full.top() + full.height() * 0.33);
+            let br = 0.65 + 0.35 * (t * 0.9).sin();
+            for k in 0..7 {
+                let r = full.height() * (0.14 + 0.05 * k as f32);
+                let col = if k % 2 == 0 { PINK } else { ORANGE };
+                p.circle_filled(c, r, alpha(col, ((5.0 * br * focus) as u8).max(1)));
+            }
+            // a slow sheen that crosses the art every twelve seconds
+            let ph = (t % 12.0) / 12.0;
+            if ph < 0.2 {
+                let u = ph / 0.2;
+                let x = (-0.25 + 1.5 * u) * full.width();
+                for (w, al) in [(170.0f32, 8.0f32), (100.0, 12.0), (40.0, 20.0)] {
+                    let mut m = Mesh::default();
+                    let col = Color32::from_white_alpha((al * focus) as u8);
+                    for pt in [pos2(x, full.top()), pos2(x + w, full.top()), pos2(x + w - 260.0, full.bottom()), pos2(x - 260.0, full.bottom())] {
+                        m.colored_vertex(pt, col);
+                    }
+                    m.add_triangle(0, 1, 2);
+                    m.add_triangle(0, 2, 3);
+                    p.with_clip_rect(full).add(Shape::mesh(m));
+                }
+            }
+        }
     }
     // readability: a side wash on content pages, a rising floor under the Play dock, a top veil for the bar
     let f = focus;
@@ -242,11 +264,14 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
             (1.0, Color32::from_rgba_unmultiplied(6, 4, 14, (215.0 + 32.0 * f) as u8)),
         ],
     );
+    if photo {
+        embers(p, full, t, f);
+    }
 }
 
 /// Slowly rising glowing dots.
-fn embers(p: &Painter, r: Rect, t: f32) {
-    for i in 0..38 {
+fn embers(p: &Painter, r: Rect, t: f32, k: f32) {
+    for i in 0..26 {
         let f = i as f32;
         let seed = (f * 12.9898).sin() * 43758.547;
         let sx = seed - seed.floor();
@@ -258,8 +283,8 @@ fn embers(p: &Painter, r: Rect, t: f32) {
         let col = if i % 3 == 0 { ORANGE } else { PINK };
         let c = pos2(r.left() + r.width() * x, r.top() + r.height() * y);
         let rad = 1.0 + 1.8 * ((f * 1.3).sin().abs());
-        p.circle_filled(c, rad * 4.0, alpha(col, (10.0 * tw) as u8));
-        p.circle_filled(c, rad, alpha(col, (70.0 + 120.0 * tw) as u8));
+        p.circle_filled(c, rad * 4.0, alpha(col, (8.0 * tw * k) as u8));
+        p.circle_filled(c, rad, alpha(col, ((50.0 + 110.0 * tw) * k) as u8));
     }
 }
 
@@ -452,4 +477,21 @@ pub fn caption_button(ui: &mut Ui, rect: Rect, kind: u8) -> Response {
         }
     }
     resp
+}
+
+/// Rounded tile with the project's first letter, colored from its name.
+pub fn generic_logo(ui: &Ui, name: &str, rect: Rect, radius: u8) {
+    let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    let pal = [
+        (PINK, ORANGE),
+        (Color32::from_rgb(124, 92, 255), PINK),
+        (Color32::from_rgb(70, 160, 255), Color32::from_rgb(124, 92, 255)),
+        (ORANGE, Color32::from_rgb(255, 61, 139)),
+        (Color32::from_rgb(40, 190, 140), Color32::from_rgb(70, 160, 255)),
+    ];
+    let (a, b) = pal[h as usize % pal.len()];
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(radius), lerp_color(a, b, 0.35));
+    let ch = name.chars().next().unwrap_or('?').to_uppercase().to_string();
+    p.text(rect.center(), Align2::CENTER_CENTER, ch, black(rect.height() * 0.55), Color32::WHITE);
 }

@@ -8,34 +8,9 @@ use std::{
 };
 
 use crate::cfg::data_dir;
+use crate::repos;
 
-pub struct RepoDef {
-    pub id: &'static str,
-    pub owner: &'static str,
-    pub repo: &'static str,
-    pub title: &'static str,
-    pub tagline: &'static str,
-    pub exes: &'static [&'static str],
-}
-
-pub const REPOS: [RepoDef; 2] = [
-    RepoDef {
-        id: "foxhound",
-        owner: "readmet3xt-lab",
-        repo: "foxhound",
-        title: "Foxhound",
-        tagline: "VIctory fork for NVIDIA RTX. DLSS Super Resolution, Frame Generation, native 1440p.",
-        exes: &["Foxhound.exe"],
-    },
-    RepoDef {
-        id: "victory-nvidia",
-        owner: "trustno1-coder",
-        repo: "VIctory-NVIDIA",
-        title: "VIctory NVIDIA",
-        tagline: "VIctory tuned for RTX. DLSS, frame generation 2x-6x, F1 settings menu, F3 stats.",
-        exes: &["victory.exe"],
-    },
-];
+pub use crate::repos::Repo as RepoDef;
 
 #[derive(Clone)]
 pub struct Asset {
@@ -63,6 +38,57 @@ pub fn agent() -> ureq::Agent {
     ureq::Agent::new_with_config(cfg)
 }
 
+/// Turns a GitHub error into something a person can act on.
+pub fn gh_error(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::StatusCode(403) | ureq::Error::StatusCode(429) => {
+            "GitHub's hourly request limit for this PC was reached. Try again in a while. Answers are cached for 10 minutes.".into()
+        }
+        ureq::Error::StatusCode(404) => "Not found on GitHub".into(),
+        other => format!("Could not reach GitHub: {other}"),
+    }
+}
+
+/// GitHub API GET with a short disk cache. Unauthenticated GitHub allows 60 requests an hour,
+/// so restarting the launcher must not spend them all. A stale copy is used when GitHub cannot be reached.
+pub fn github_json(key: &str, ttl_secs: u64, url: &str) -> Result<Value, String> {
+    let dir = data_dir().join("cache");
+    let path = dir.join(format!("{key}.json"));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let cached: Option<(u64, Value)> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| Some((v["t"].as_u64()?, v["v"].clone())));
+    if let Some((t, v)) = &cached {
+        if now.saturating_sub(*t) < ttl_secs {
+            return Ok(v.clone());
+        }
+    }
+    let fresh = (|| -> Result<Value, String> {
+        let mut resp = agent()
+            .get(url)
+            .header("User-Agent", "vi-launcher")
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(gh_error)?;
+        resp.body_mut().read_json::<Value>().map_err(|e| format!("Bad response: {e}"))
+    })();
+    match fresh {
+        Ok(v) => {
+            let _ = fs::create_dir_all(&dir);
+            let _ = fs::write(&path, serde_json::json!({ "t": now, "v": v }).to_string());
+            Ok(v)
+        }
+        Err(e) => match cached {
+            Some((_, v)) => Ok(v),
+            None => Err(e),
+        },
+    }
+}
+
 fn pick_asset(repo: &RepoDef, assets: &[Value]) -> Option<Asset> {
     let mk = |a: &Value| -> Option<Asset> {
         Some(Asset {
@@ -78,6 +104,10 @@ fn pick_asset(repo: &RepoDef, assets: &[Value]) -> Option<Asset> {
     let all: Vec<Asset> = assets.iter().filter_map(mk).collect();
     all.iter()
         .find(|a| repo.exes.iter().any(|e| a.name.eq_ignore_ascii_case(e)))
+        .or_else(|| all.iter().find(|a| {
+            let n = a.name.to_lowercase();
+            repo.exes.is_empty() && n.ends_with(".exe") && !n.contains("setup") && !n.contains("install")
+        }))
         .or_else(|| {
             all.iter().find(|a| {
                 let n = a.name.to_lowercase();
@@ -94,16 +124,7 @@ pub fn fetch_releases(repo: &RepoDef) -> Result<Vec<Release>, String> {
         "https://api.github.com/repos/{}/{}/releases?per_page=20",
         repo.owner, repo.repo
     );
-    let mut resp = agent()
-        .get(&url)
-        .header("User-Agent", "GTA6-Launcher")
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| format!("GitHub request failed: {e}"))?;
-    let v: Value = resp
-        .body_mut()
-        .read_json()
-        .map_err(|e| format!("Bad response: {e}"))?;
+    let v = github_json(&format!("releases-{}", repo.id), 600, &url)?;
     let arr = v.as_array().ok_or("Unexpected GitHub response")?;
     let mut out = Vec::new();
     for r in arr {
@@ -138,8 +159,8 @@ pub fn build_dir(repo_id: &str, tag: &str) -> PathBuf {
     data_dir().join("builds").join(repo_id).join(safe_name(tag))
 }
 
-pub fn find_exe(dir: &Path, names: &[&str]) -> Option<PathBuf> {
-    fn walk(dir: &Path, names: &[&str], depth: u32) -> Option<PathBuf> {
+pub fn find_exe(dir: &Path, names: &[String]) -> Option<PathBuf> {
+    fn walk(dir: &Path, names: &[String], depth: u32, best: &mut Option<(u64, PathBuf)>) -> Option<PathBuf> {
         let rd = fs::read_dir(dir).ok()?;
         let mut subdirs = Vec::new();
         for e in rd.flatten() {
@@ -147,21 +168,32 @@ pub fn find_exe(dir: &Path, names: &[&str]) -> Option<PathBuf> {
             if p.is_dir() {
                 subdirs.push(p);
             } else if let Some(n) = p.file_name().and_then(|n| n.to_str()) {
-                if names.iter().any(|x| x.eq_ignore_ascii_case(n)) {
-                    return Some(p);
+                if !names.is_empty() {
+                    if names.iter().any(|x| x.eq_ignore_ascii_case(n)) {
+                        return Some(p);
+                    }
+                } else {
+                    let l = n.to_lowercase();
+                    if l.ends_with(".exe") && !l.contains("unins") && !l.contains("setup") && !l.contains("crash") {
+                        let sz = e.metadata().map(|m| m.len()).unwrap_or(0);
+                        if best.as_ref().map(|b| sz > b.0).unwrap_or(true) {
+                            *best = Some((sz, p.clone()));
+                        }
+                    }
                 }
             }
         }
         if depth > 0 {
             for s in subdirs {
-                if let Some(f) = walk(&s, names, depth - 1) {
+                if let Some(f) = walk(&s, names, depth - 1, best) {
                     return Some(f);
                 }
             }
         }
         None
     }
-    walk(dir, names, 3)
+    let mut best = None;
+    walk(dir, names, 3, &mut best).or_else(|| best.map(|b| b.1))
 }
 
 /// Looks for a hash for `asset_name` in the release notes (a line that mentions the file name).
@@ -197,7 +229,7 @@ pub fn install(
     mut progress: impl FnMut(f32, &str),
 ) -> Result<(PathBuf, Verify), String> {
     let asset = rel.asset.as_ref().ok_or("This release has no downloadable file")?;
-    let dir = build_dir(repo.id, &rel.tag);
+    let dir = build_dir(&repo.id, &rel.tag);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let part = dir.join(format!("{}.part", asset.name));
     let dest = dir.join(&asset.name);
@@ -280,8 +312,8 @@ pub fn install(
         }
     }
 
-    if find_exe(&dir, repo.exes).is_none() {
-        return Err(format!("Installed, but {} was not found in the download", repo.exes[0]));
+    if find_exe(&dir, &repo.exes).is_none() {
+        return Err(format!("Installed, but no program ({}) was found in the download", repo.exes.first().map(|s| s.as_str()).unwrap_or(".exe")));
     }
     progress(1.0, "Done");
     Ok((dir, verify))
@@ -307,17 +339,11 @@ fn parse_ver(s: &str) -> (u32, u32, u32) {
 /// Ok(None) when up to date or when the project has no release yet.
 pub fn check_update() -> Result<Option<Update>, String> {
     let url = format!("https://api.github.com/repos/{UPDATE_OWNER}/{UPDATE_REPO}/releases/latest");
-    let mut resp = match agent()
-        .get(&url)
-        .header("User-Agent", "vi-launcher")
-        .header("Accept", "application/vnd.github+json")
-        .call()
-    {
-        Ok(r) => r,
-        Err(ureq::Error::StatusCode(404)) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
+    let v = match github_json("update", 120, &url) {
+        Ok(v) => v,
+        Err(e) if e.contains("Not found") => return Ok(None),
+        Err(e) => return Err(e),
     };
-    let v: Value = resp.body_mut().read_json().map_err(|e| e.to_string())?;
     let tag = v["tag_name"].as_str().unwrap_or("").to_string();
     if parse_ver(&tag) <= parse_ver(env!("CARGO_PKG_VERSION")) {
         return Ok(None);

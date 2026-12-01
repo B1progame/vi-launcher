@@ -1,62 +1,65 @@
-//! Start animation, drawn live from vector paths (the same idea as an animated SVG):
-//! a particle swarm assembles a neon "VI", the outlines draw themselves, a retro sun rises behind,
-//! the letters fill with a sunset gradient, a flash stamps the app logo, then the screen splits open.
-//! It stays up until the real startup work (game folder, GitHub, hardware, artwork) has finished.
+//! Start animation: frames rendered from the HyperFrames project in `intro-video/`
+//! (HTML, SVG and GSAP, captured frame by frame) are embedded as WebP images and played back at 30 fps.
+//! The last frame holds until the real startup work is done, then the camera flies through the
+//! title into a flash of light and the app appears. Click, Esc, Space or Enter skip it.
 
 use super::*;
-use eframe::egui::{epaint::Mesh, Pos2, Shape};
+use eframe::egui::ColorImage;
 
-const T_FLASH: f32 = 2.25;
+const FPS: f32 = 30.0;
+const INTRO_ZIP: &[u8] = include_bytes!("../assets/intro_frames.zip");
+/// Where the camera flies into: the middle of the title (as fractions of the frame).
+const FOCUS: (f32, f32) = (0.5, 0.27);
+/// Seconds the exit takes: a zoom through the title, then the flash clears onto the app.
+const EXIT_SECS: f32 = 1.2;
+const ZOOM_PART: f32 = 0.5;
 
-fn prog(t: f32, a: f32, b: f32) -> f32 {
-    ((t - a) / (b - a)).clamp(0.0, 1.0)
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-fn hash(i: u32) -> f32 {
-    let x = (i as f32 * 12.9898 + 4.1414).sin() * 43758.547;
-    x - x.floor()
-}
-
-/// Sunset gradient by height: violet, pink, orange.
-fn grad(y: f32, a: u8) -> Color32 {
-    let t = ((y + 100.0) / 200.0).clamp(0.0, 1.0);
-    let (r, g, b) = if t < 0.5 {
-        let k = t / 0.5;
-        (lerp(124.0, 255.0, k), lerp(92.0, 61.0, k), lerp(255.0, 139.0, k))
-    } else {
-        let k = (t - 0.5) / 0.5;
-        (255.0, lerp(61.0, 159.0, k), lerp(139.0, 67.0, k))
-    };
-    Color32::from_rgba_unmultiplied(r as u8, g as u8, b as u8, a)
-}
-
-/// The part of a polyline drawn so far, and the position of its leading end.
-fn trim(pts: &[Pos2], frac: f32) -> (Vec<Pos2>, Pos2) {
-    let seg: Vec<f32> = pts.windows(2).map(|w| (w[1] - w[0]).length()).collect();
-    let total: f32 = seg.iter().sum();
-    let target = total * frac;
-    let mut out = vec![pts[0]];
-    let mut acc = 0.0;
-    for (i, l) in seg.iter().enumerate() {
-        if acc + l <= target {
-            out.push(pts[i + 1]);
-            acc += l;
-        } else {
-            let f = (target - acc) / l.max(0.0001);
-            out.push(pts[i] + (pts[i + 1] - pts[i]) * f);
-            break;
-        }
+/// Starts a worker that decodes the frames in order, a few ahead of playback, so the UI thread never waits on it.
+/// Returns the number of frames and the receiving end.
+pub fn start_decoder(skip: bool) -> (usize, Option<std::sync::mpsc::Receiver<(usize, ColorImage)>>) {
+    if skip {
+        return (0, None);
     }
-    let head = *out.last().unwrap_or(&pts[0]);
-    (out, head)
+    let Ok(z) = zip::ZipArchive::new(std::io::Cursor::new(INTRO_ZIP)) else { return (0, None) };
+    let n = z.len();
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, ColorImage)>(8);
+    std::thread::spawn(move || {
+        let Ok(mut z) = zip::ZipArchive::new(std::io::Cursor::new(INTRO_ZIP)) else { return };
+        for i in 0..z.len() {
+            let mut bytes = Vec::new();
+            match z.by_index(i) {
+                Ok(mut f) => {
+                    if std::io::Read::read_to_end(&mut f, &mut bytes).is_err() {
+                        continue;
+                    }
+                }
+                Err(_) => continue,
+            }
+            let t0 = std::time::Instant::now();
+            if let Ok(img) = image::load_from_memory(&bytes) {
+                let img = img.to_rgba8();
+                let ci = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                use std::sync::atomic::Ordering::Relaxed;
+                let us = t0.elapsed().as_micros() as u64;
+                DECODE_US.fetch_add(us, Relaxed);
+                DECODE_N.fetch_add(1, Relaxed);
+                DECODE_MAX.fetch_max(us, Relaxed);
+                if tx.send((i, ci)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    (n, Some(rx))
 }
 
-fn point_at(pts: &[Pos2], frac: f32) -> Pos2 {
-    trim(pts, frac.clamp(0.0, 1.0)).1
+static DECODE_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static DECODE_N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static DECODE_MAX: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 impl App {
@@ -64,202 +67,119 @@ impl App {
         if self.intro_done {
             return;
         }
+        let n = self.intro_n;
+        if n == 0 {
+            self.intro_done = true;
+            return;
+        }
         let steps = [
             ("Reading the game folder", self.game.dir_ok || t > 1.2),
-            ("Contacting GitHub", (!self.builds[0].loading && !self.builds[1].loading) || t > 5.0),
+            ("Contacting GitHub", !self.builds.iter().any(|b| b.loading) || t > 5.0),
             ("Reading your hardware", self.sys.is_some() || t > 5.0),
             ("Loading the artwork", self.bg.splash.is_some() || !self.bg.textures.is_empty() || t > 3.5),
         ];
         let done = steps.iter().filter(|s| s.1).count();
-        if self.intro_exit.is_none() && ((done == steps.len() && t > T_FLASH + 1.1) || t > 7.0) {
+        let video_end = n as f32 / FPS;
+        let skip = t > 0.3
+            && ui.input(|i| {
+                i.pointer.any_click()
+                    || i.key_pressed(egui::Key::Escape)
+                    || i.key_pressed(egui::Key::Space)
+                    || i.key_pressed(egui::Key::Enter)
+            });
+        if self.intro_exit.is_none() && (skip || (done == steps.len() && t > video_end + 0.2) || t > video_end + 3.0) {
             self.intro_exit = Some(t);
+            self.reveal_t0 = t + 0.8;
         }
-        let ex = self.intro_exit.map(|t0| (t - t0) / 0.9);
+        let ex = self.intro_exit.map(|t0| (t - t0) / EXIT_SECS);
         if ex.map(|e| e >= 1.0).unwrap_or(false) {
+            if std::env::var("GTA6_DEBUG").is_ok() {
+                use std::sync::atomic::Ordering::Relaxed;
+                let (us, c) = (DECODE_US.load(Relaxed), DECODE_N.load(Relaxed).max(1));
+                let _ = std::fs::write(cfg::data_dir().join("intro-timing.txt"), format!("frames decoded: {c}
+average decode: {:.2} ms
+slowest decode: {:.2} ms
+", us as f64 / c as f64 / 1000.0, DECODE_MAX.load(Relaxed) as f64 / 1000.0));
+            }
             self.intro_done = true;
+            self.intro_tex = None;
+            self.intro_rx = None;
             return;
         }
-        let k = ex.map(ease_out).unwrap_or(0.0);
-        let a = 1.0 - (ex.unwrap_or(0.0) / 0.3).clamp(0.0, 1.0);
+        let e = ex.unwrap_or(0.0).clamp(0.0, 1.0);
         let p = ui.painter().clone();
-        let bg = Color32::from_rgb(7, 4, 18);
 
-        // two halves that slide apart on exit
-        let mid = full.center().y;
-        let off = k * full.height() / 2.0;
-        p.rect_filled(Rect::from_min_max(full.min, pos2(full.right(), mid)).translate(vec2(0.0, -off)), CornerRadius::ZERO, bg);
-        p.rect_filled(Rect::from_min_max(pos2(full.left(), mid), full.max).translate(vec2(0.0, off)), CornerRadius::ZERO, bg);
-
-        if a > 0.0 {
-            let c = full.center() - vec2(0.0, 34.0);
-            let s = 1.15 * (0.94 + 0.06 * ease_out(prog(t, 0.0, 1.2)));
-            let map = |x: f32, y: f32| pos2(c.x + (x - 30.0) * s, c.y + y * s);
-
-            // letter geometry (local units, 200 tall)
-            let v: Vec<Pos2> = [(-100.0, -100.0), (-55.0, -100.0), (0.0, 50.0), (55.0, -100.0), (100.0, -100.0), (25.0, 100.0), (-25.0, 100.0), (-100.0, -100.0)]
-                .iter()
-                .map(|(x, y)| map(*x, *y))
-                .collect();
-            let i_: Vec<Pos2> = [(122.0, -100.0), (166.0, -100.0), (139.0, 100.0), (95.0, 100.0), (122.0, -100.0)]
-                .iter()
-                .map(|(x, y)| map(*x, *y))
-                .collect();
-            let v_tris: [[(f32, f32); 3]; 5] = [
-                [(-100.0, -100.0), (-55.0, -100.0), (0.0, 50.0)],
-                [(-100.0, -100.0), (0.0, 50.0), (-25.0, 100.0)],
-                [(0.0, 50.0), (55.0, -100.0), (100.0, -100.0)],
-                [(0.0, 50.0), (100.0, -100.0), (25.0, 100.0)],
-                [(0.0, 50.0), (25.0, 100.0), (-25.0, 100.0)],
-            ];
-            let i_tris: [[(f32, f32); 3]; 2] = [
-                [(122.0, -100.0), (166.0, -100.0), (139.0, 100.0)],
-                [(122.0, -100.0), (139.0, 100.0), (95.0, 100.0)],
-            ];
-
-            let stamp = prog(t, T_FLASH, T_FLASH + 0.4);
-            let letters_a = a * (1.0 - ease_out(stamp));
-
-            let hy = c.y + 128.0 * s;
-            // retro sun rising behind the letters, cut by horizontal stripes, setting behind the horizon
-            let sp = p.with_clip_rect(Rect::from_min_max(full.min, pos2(full.right(), hy)));
-            let sun_p = ease_out(prog(t, 0.4, 2.0));
-            let sun_c = pos2(c.x, lerp(c.y + 260.0, c.y + 18.0, sun_p));
-            let sun_r = 175.0 * s;
-            if sun_p > 0.0 {
-                for g in 1..7 {
-                    sp.circle_filled(sun_c, sun_r * (1.0 + g as f32 * 0.09), alpha(ORANGE, ((5.0 * sun_p * a) as u8).max(1)));
-                }
-                sp.circle_filled(sun_c, sun_r, alpha(lerp_color(Color32::from_rgb(255, 205, 110), PINK, 0.45), (95.0 * sun_p * a) as u8));
-                for n in 0..7 {
-                    let y = sun_c.y + sun_r * (0.02 + n as f32 * 0.14);
-                    let h = 2.0 + n as f32 * 2.2;
-                    let half = (sun_r * sun_r - (y - sun_c.y).powi(2)).max(0.0).sqrt();
-                    sp.rect_filled(
-                        Rect::from_min_size(pos2(sun_c.x - half, y), vec2(half * 2.0, h)),
-                        CornerRadius::ZERO,
-                        alpha(bg, (255.0 * sun_p * a) as u8),
-                    );
+        // show the frame for this moment (the worker is a few frames ahead); late frames are skipped, never waited for
+        let want = ((t * FPS) as usize).min(n - 1);
+        if let Some(rx) = &self.intro_rx {
+            let mut newest = None;
+            while let Ok((i, img)) = rx.try_recv() {
+                newest = Some((i, img));
+                if i >= want {
+                    break;
                 }
             }
-
-            // neon horizon that ignites with a flicker
-            let hz = prog(t, 0.0, 0.8);
-            let flick = if t < 0.9 { 0.5 + 0.5 * ((t * 61.0).sin() * (t * 37.0).sin()).abs() } else { 1.0 };
-            let hw = full.width() * 0.46 * ease_out(hz);
-            for (w, al) in [(9.0f32, 18.0f32), (4.0, 60.0), (1.5, 230.0)] {
-                p.line_segment(
-                    [pos2(full.center().x - hw, hy), pos2(full.center().x + hw, hy)],
-                    Stroke::new(w, alpha(lerp_color(PINK, Color32::WHITE, if w < 2.0 { 0.55 } else { 0.0 }), (al * flick * a) as u8)),
-                );
+            if let Some((i, ci)) = newest {
+                match self.intro_tex.as_mut() {
+                    Some(tex) => tex.set(ci, egui::TextureOptions::LINEAR),
+                    None => self.intro_tex = Some(ui.ctx().load_texture("intro", ci, egui::TextureOptions::LINEAR)),
+                }
+                self.intro_idx = i;
             }
-
-            // particle swarm that assembles into the outlines
-            for n in 0..150u32 {
-                let ang = hash(n + 7) * std::f32::consts::TAU;
-                let start = c + vec2(ang.cos(), ang.sin()) * (320.0 + hash(n + 3) * 420.0);
-                let (path, u) = if n % 3 == 2 { (&i_, hash(n + 11)) } else { (&v, hash(n + 11)) };
-                let target = point_at(path, u);
-                let d0 = 0.05 + hash(n + 19) * 0.55;
-                let f = ease_out(prog(t, d0, d0 + 0.95));
-                let pos = pos2(lerp(start.x, target.x, f), lerp(start.y, target.y, f));
-                let fade = if f < 1.0 { 1.0 } else { 1.0 - prog(t, 1.5, 2.1) };
-                let col = match n % 3 {
-                    0 => PINK,
-                    1 => ORANGE,
-                    _ => Color32::WHITE,
-                };
-                let al = fade * a * prog(t, d0 - 0.05, d0 + 0.15);
-                if al > 0.01 {
-                    let trail = pos + (start - pos).normalized() * (14.0 * (1.0 - f));
-                    p.line_segment([pos, trail], Stroke::new(1.0, alpha(col, (90.0 * al) as u8)));
-                    p.circle_filled(pos, 4.5, alpha(col, (22.0 * al) as u8));
-                    p.circle_filled(pos, 1.6 + hash(n + 5) * 1.4, alpha(col, (230.0 * al) as u8));
-                }
-            }
-
-            // outlines drawing themselves with a glowing head
-            for (pts, f) in [(&v, ease_out(prog(t, 0.35, 1.5))), (&i_, ease_out(prog(t, 0.8, 1.7)))] {
-                if f <= 0.0 {
-                    continue;
-                }
-                let (part, head) = trim(pts, f);
-                for (w, al, col) in [(16.0f32, 16.0f32, PINK), (8.0, 55.0, PINK), (3.2, 255.0, Color32::from_rgb(255, 214, 236))] {
-                    p.add(Shape::line(part.clone(), Stroke::new(w, alpha(col, (al * letters_a.max(0.0)) as u8))));
-                }
-                if f < 1.0 {
-                    for g in 1..5 {
-                        p.circle_filled(head, 5.0 + g as f32 * 4.0, alpha(ORANGE, (34.0 / g as f32 * letters_a) as u8));
-                    }
-                    p.circle_filled(head, 3.6, Color32::from_white_alpha((255.0 * letters_a) as u8));
-                }
-            }
-
-            // sunset fill
-            let fill = ease_out(prog(t, 1.45, 2.05));
-            if fill > 0.0 && letters_a > 0.0 {
-                let mut m = Mesh::default();
-                let fa = (255.0 * fill * letters_a) as u8;
-                for tri in v_tris.iter().chain(i_tris.iter()) {
-                    let base = m.vertices.len() as u32;
-                    for (x, y) in tri {
-                        m.colored_vertex(map(*x, *y), grad(*y, fa));
-                    }
-                    m.add_triangle(base, base + 1, base + 2);
-                }
-                p.add(Shape::mesh(m));
-                // light sweep across the filled letters
-                let sw = prog(t, 1.9, 2.3);
-                if sw > 0.0 && sw < 1.0 {
-                    let sx = lerp(c.x - 190.0 * s, c.x + 190.0 * s, sw);
-                    let sweep = Rect::from_center_size(pos2(sx, c.y), vec2(26.0 * s, 210.0 * s));
-                    p.with_clip_rect(Rect::from_center_size(c, vec2(300.0 * s, 210.0 * s)))
-                        .rect_filled(sweep, CornerRadius::ZERO, Color32::from_white_alpha((70.0 * letters_a) as u8));
-                }
-            }
-
-            // flash and logo stamp
-            if t >= T_FLASH {
-                let fl = 1.0 - prog(t, T_FLASH, T_FLASH + 0.55);
-                p.circle_filled(c, 340.0 * (1.1 - fl), Color32::from_white_alpha((70.0 * fl * a) as u8));
-                p.circle_stroke(c, 70.0 + 260.0 * (1.0 - fl), Stroke::new(2.0, alpha(PINK, (180.0 * fl * a) as u8)));
-                let side = 150.0 * (1.14 - 0.14 * ease_out(stamp));
-                let lr = Rect::from_center_size(c, vec2(side, side));
-                for g in 1..5u8 {
-                    p.rect_filled(lr.expand(g as f32 * 7.0), CornerRadius::same(30 + g * 7), alpha(PINK, ((18.0 * stamp * a) as u8) / g + 1));
-                }
-                rounded_image(ui, &self.logos.launcher, lr, 30, Color32::from_white_alpha((255.0 * ease_out(stamp) * a) as u8));
-            }
-
-            // title and the real progress of startup
-            let ta = (255.0 * prog(t, 0.9, 1.5) * a) as u8;
-            p.text(c + vec2(0.0, 182.0), Align2::CENTER_CENTER, "G T A   V I   L A U N C H E R", bold(13.0), alpha(TEXT, ta));
-            let status = steps.iter().find(|s| !s.1).map(|s| format!("{}...", s.0)).unwrap_or_else(|| "Ready".to_string());
-            p.text(c + vec2(0.0, 204.0), Align2::CENTER_CENTER, status, FontId::proportional(12.5), alpha(MUTED, ta));
-            let frac = ui.ctx().animate_value_with_time(Id::new("intro_prog"), (done as f32 / steps.len() as f32).min(ease_out(t / 2.6)), 0.4);
-            let bar = Rect::from_center_size(c + vec2(0.0, 228.0), vec2(230.0, 3.0));
-            p.rect_filled(bar, CornerRadius::same(2), Color32::from_white_alpha((26.0 * prog(t, 0.9, 1.5) * a) as u8));
-            p.rect_filled(
-                Rect::from_min_size(bar.min, vec2(bar.width() * frac, 3.0)),
-                CornerRadius::same(2),
-                alpha(lerp_color(PINK, ORANGE, frac), ta),
-            );
-            p.text(
-                pos2(full.center().x, full.bottom() - 26.0),
-                Align2::CENTER_CENTER,
-                format!("Version {}", env!("CARGO_PKG_VERSION")),
-                FontId::proportional(11.0),
-                alpha(MUTED, (150.0 * a) as u8),
-            );
         }
 
-        // bright seam where the halves part
-        if ex.is_some() {
-            for (n, w) in [10.0f32, 5.0, 2.0].iter().enumerate() {
-                let al = [30u8, 80, 255][n];
-                let col = alpha(lerp_color(PINK, Color32::WHITE, n as f32 * 0.35), (al as f32 * (1.0 - k)) as u8);
-                p.line_segment([pos2(full.left(), mid - off), pos2(full.right(), mid - off)], Stroke::new(*w, col));
-                p.line_segment([pos2(full.left(), mid + off), pos2(full.right(), mid + off)], Stroke::new(*w, col));
+        let focus = pos2(full.left() + full.width() * FOCUS.0, full.top() + full.height() * FOCUS.1);
+        let flash_col = Color32::from_rgb(255, 226, 242);
+        // phase A: the camera pushes through the title while light builds; phase B: the flash clears onto the app
+        let a_ph = (e / ZOOM_PART).clamp(0.0, 1.0);
+        let b_ph = ((e - ZOOM_PART) / (1.0 - ZOOM_PART)).clamp(0.0, 1.0);
+
+        if e < ZOOM_PART {
+            if let Some(tex) = &self.intro_tex {
+                let ts = tex.size_vec2();
+                let fit = (full.width() / ts.x).max(full.height() / ts.y);
+                let base = Rect::from_center_size(full.center(), ts * fit);
+                let zoom = 1.0 + 3.4 * a_ph.powf(2.2);
+                let r = Rect::from_min_max(focus + (base.min - focus) * zoom, focus + (base.max - focus) * zoom);
+                p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgb(7, 4, 15));
+                p.with_clip_rect(full).image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            } else {
+                p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgb(7, 4, 15));
             }
+            // light gathers at the title and floods the frame
+            let glow = smooth(a_ph).powf(1.4);
+            for g in 1..7 {
+                p.circle_filled(focus, 90.0 * g as f32 * (0.5 + a_ph * 2.6), alpha(flash_col, (40.0 * glow / g as f32) as u8));
+            }
+            p.rect_filled(full, CornerRadius::ZERO, alpha(flash_col, (255.0 * glow.powf(1.6)) as u8));
+        } else {
+            // the app is already drawn underneath: only the light fades away
+            let fade = 1.0 - smooth(b_ph);
+            p.rect_filled(full, CornerRadius::ZERO, alpha(flash_col, (255.0 * fade) as u8));
+            for g in 1..5 {
+                p.circle_filled(focus, 160.0 * g as f32 * (1.0 + b_ph * 2.0), alpha(flash_col, (30.0 * fade / g as f32) as u8));
+            }
+        }
+
+        // real startup progress on top of the film
+        let a = 1.0 - (e / 0.2).clamp(0.0, 1.0);
+        if a > 0.0 {
+            let ta = (255.0 * a * ease_out(((t - 3.0) / 0.8).clamp(0.0, 1.0))) as u8;
+            let cx = full.center().x;
+            let y0 = full.top() + full.height() * 0.855;
+            let status = steps.iter().find(|s| !s.1).map(|s| format!("{}...", s.0)).unwrap_or_else(|| "Ready".to_string());
+            p.text(pos2(cx, y0), Align2::CENTER_CENTER, status, FontId::proportional(12.5), alpha(Color32::from_gray(215), ta));
+            let frac = ui.ctx().animate_value_with_time(Id::new("intro_prog"), (done as f32 / steps.len() as f32).min(ease_out(t / 5.0)), 0.4);
+            let bar = Rect::from_center_size(pos2(cx, y0 + 24.0), vec2(230.0, 3.0));
+            p.rect_filled(bar, CornerRadius::same(2), alpha(Color32::WHITE, (ta as f32 * 0.14) as u8));
+            p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, 3.0)), CornerRadius::same(2), alpha(lerp_color(PINK, ORANGE, frac), ta));
+            p.text(
+                pos2(cx, full.bottom() - 22.0),
+                Align2::CENTER_CENTER,
+                format!("Version {}  ·  click to skip", env!("CARGO_PKG_VERSION")),
+                FontId::proportional(11.0),
+                alpha(Color32::from_gray(190), (140.0 * a * ease_out((t - 1.0).clamp(0.0, 1.0))) as u8),
+            );
         }
     }
 }

@@ -9,7 +9,20 @@ const TABS: [(Page, &str, u8); 6] = [
     (Page::Settings, "Settings", 3),
 ];
 
+pub fn repo_logo_with(logos: &Logos, ui: &mut Ui, i: usize, rect: Rect, radius: u8) {
+    if i < 2 {
+        rounded_image(ui, &logos.forks[i], rect, radius, Color32::WHITE);
+    } else {
+        generic_logo(ui, &repos::get(i).title, rect, radius);
+    }
+}
+
 impl App {
+    /// The logo of the project at index `i`: the two built-in ones have artwork, others get a generated tile.
+    pub fn repo_logo(&self, ui: &mut Ui, i: usize, rect: Rect, radius: u8) {
+        repo_logo_with(&self.logos, ui, i, rect, radius);
+    }
+
     /// One bar for brand, navigation, build status and window controls.
     pub fn topbar(&mut self, ui: &mut Ui, rect: Rect, t: f32) {
         let ctx = ui.ctx().clone();
@@ -121,15 +134,19 @@ impl App {
         let (txt, col) = if running { ("Game running", GOOD) } else { ("Ready", MUTED) };
         match self.active() {
             Some((i, tag)) => {
-                let line1 = REPOS[i].title;
-                let line2 = format!("{tag}  ·  {txt}");
+                let line1 = repos::get(i).title.clone();
+                let upd = self.build_update(i);
+                let (line2, col) = match &upd {
+                    Some(n) => (format!("Update available: {n}"), ORANGE),
+                    None => (format!("{tag}  ·  {txt}"), col),
+                };
                 let w1 = p.layout_no_wrap(line1.to_string(), bold(12.5), TEXT).size().x;
                 let w2 = p.layout_no_wrap(line2.clone(), FontId::proportional(11.0), col).size().x;
                 let tw = w1.max(w2);
                 p.text(pos2(right, rect.center().y - 9.0), Align2::RIGHT_CENTER, line1, bold(12.5), TEXT);
                 p.text(pos2(right, rect.center().y + 8.0), Align2::RIGHT_CENTER, line2, FontId::proportional(11.0), col);
                 let lr = Rect::from_center_size(pos2(right - tw - 24.0, rect.center().y), vec2(30.0, 30.0));
-                rounded_image(ui, &self.logos.forks[i], lr, 8, Color32::WHITE);
+                self.repo_logo(ui, i, lr, 8);
             }
             None => {
                 p.text(pos2(right, rect.center().y - 8.0), Align2::RIGHT_CENTER, "No build installed", bold(12.0), MUTED);

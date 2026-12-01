@@ -6,6 +6,7 @@ mod sys;
 mod discover;
 mod intro;
 mod play;
+mod repos;
 mod shell;
 mod srcbuild;
 mod stats;
@@ -28,7 +29,7 @@ use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, Rect, Sense, Stroke, TextureHandle,
     Ui, UiBuilder, ViewportCommand,
 };
-use net::{Release, Verify, REPOS};
+use net::{Release, Verify};
 use sys::{BenchResult, SysReport};
 use ui::*;
 
@@ -37,6 +38,7 @@ const FORK_PNG: [&[u8]; 2] = [
     include_bytes!("../assets/fork_foxhound.png"),
     include_bytes!("../assets/fork_victory.png"),
 ];
+const LAUNCHER_ICO: &[u8] = include_bytes!("../assets/icons/launcher.ico");
 const FORK_ICO: [&[u8]; 2] = [
     include_bytes!("../assets/icons/foxhound.ico"),
     include_bytes!("../assets/icons/victory-nvidia.ico"),
@@ -73,7 +75,8 @@ fn load_game_art(tx: Sender<Msg>, dir: String) {
 
 fn launch_cwd(repo_id: &str, exe: &std::path::Path, game_dir: &str) -> PathBuf {
     let g = PathBuf::from(game_dir);
-    if repo_id == "victory-nvidia" && g.is_dir() {
+    let is_layer = exe.file_name().map(|n| n.eq_ignore_ascii_case("victory.exe")).unwrap_or(false);
+    if (repo_id == "victory-nvidia" || is_layer) && g.is_dir() {
         g
     } else {
         exe.parent().map(|p| p.to_path_buf()).unwrap_or_default()
@@ -82,15 +85,15 @@ fn launch_cwd(repo_id: &str, exe: &std::path::Path, game_dir: &str) -> PathBuf {
 
 /// Desktop shortcut that carries the fork's own logo as its icon.
 fn make_shortcut(i: usize, tag: &str, game_dir: &str) -> Result<String, String> {
-    let repo = &REPOS[i];
-    let exe = net::find_exe(&net::build_dir(repo.id, tag), repo.exes).ok_or("Build is not installed")?;
+    let repo = repos::get(i);
+    let exe = net::find_exe(&net::build_dir(&repo.id, tag), &repo.exes).ok_or("Build is not installed")?;
     let icons = cfg::data_dir().join("icons");
     std::fs::create_dir_all(&icons).map_err(|e| e.to_string())?;
     let ico = icons.join(format!("{}.ico", repo.id));
-    std::fs::write(&ico, FORK_ICO[i]).map_err(|e| e.to_string())?;
+    std::fs::write(&ico, FORK_ICO.get(i).copied().unwrap_or(LAUNCHER_ICO)).map_err(|e| e.to_string())?;
     let desktop = dirs::desktop_dir().ok_or("No desktop folder")?;
     let lnk = desktop.join(format!("{}.lnk", repo.title));
-    let cwd = launch_cwd(repo.id, &exe, game_dir);
+    let cwd = launch_cwd(&repo.id, &exe, game_dir);
     let q = |p: &std::path::Path| p.to_string_lossy().replace("'", "''");
     let script = format!(
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{}';$s.Description='{}';$s.Save()",
@@ -106,6 +109,17 @@ fn make_shortcut(i: usize, tag: &str, game_dir: &str) -> Result<String, String> 
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
+}
+
+/// A newer release (or, for a build made from source, a newer commit) than what is installed for this project.
+fn update_for(cfg: &Config, b: &BuildState, repo_id: &str) -> Option<String> {
+    let installed = cfg.active_tag.get(repo_id)?;
+    if let Some(sha) = installed.strip_prefix("src-") {
+        let head = b.head.as_ref()?;
+        return (!head.sha.is_empty() && head.sha != sha).then(|| format!("commit {}", head.sha));
+    }
+    let latest = b.releases.iter().find(|r| r.asset.is_some())?;
+    (&latest.tag != installed).then(|| latest.tag.clone())
 }
 
 const TITLE_H: f32 = 58.0;
@@ -173,7 +187,7 @@ struct App {
     cfg: Config,
     page: Page,
     page_t0: f32,
-    builds: [BuildState; 2],
+    builds: Vec<BuildState>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     sys: Option<SysReport>,
@@ -188,7 +202,12 @@ struct App {
     tracker_loading: bool,
     confirm_src: Option<usize>,
     intro_exit: Option<f32>,
+    reveal_t0: f32,
     intro_done: bool,
+    intro_n: usize,
+    intro_rx: Option<std::sync::mpsc::Receiver<(usize, egui::ColorImage)>>,
+    intro_tex: Option<TextureHandle>,
+    intro_idx: usize,
     toasts: Vec<(String, f32)>,
     child: Option<Child>,
     game: GameCheck,
@@ -241,22 +260,36 @@ impl App {
         v.override_text_color = Some(TEXT);
         v.selection.bg_fill = alpha(PINK, 120);
         v.widgets.inactive.bg_fill = Color32::from_white_alpha(18);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.2, Color32::from_white_alpha(90));
+        v.widgets.hovered.bg_stroke = Stroke::new(1.2, alpha(PINK, 200));
+        v.selection.stroke = Stroke::new(1.5, PINK);
         v.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(18);
         v.widgets.hovered.bg_fill = Color32::from_white_alpha(36);
         v.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(36);
         v.extreme_bg_color = Color32::from_rgb(10, 8, 20);
         cc.egui_ctx.set_visuals(v);
         install_fonts(&cc.egui_ctx);
+        for th in [egui::Theme::Dark, egui::Theme::Light] {
+            cc.egui_ctx.style_mut_of(th, |st| {
+                st.spacing.scroll = egui::style::ScrollStyle::solid();
+                st.spacing.scroll.bar_width = 9.0;
+            });
+        }
 
         let (tx, rx) = channel();
         let ctx = cc.egui_ctx.clone();
 
-        // releases for both repos
-        for i in 0..2 {
+        let cfg = Config::load();
+        for r in &cfg.extra_repos {
+            repos::add(&r.owner, &r.repo, &r.title, &r.tagline);
+        }
+
+        // releases for every known project
+        for i in 0..repos::len() {
             let tx = tx.clone();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(Msg::Releases(i, net::fetch_releases(&REPOS[i])));
+                let _ = tx.send(Msg::Releases(i, net::fetch_releases(&repos::get(i))));
                 ctx.request_repaint();
             });
         }
@@ -268,10 +301,10 @@ impl App {
             });
         }
         // newest commit of each project
-        for i in 0..2 {
+        for i in 0..repos::len() {
             let tx = tx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(Msg::Head(i, srcbuild::fetch_head(&REPOS[i])));
+                let _ = tx.send(Msg::Head(i, srcbuild::fetch_head(&repos::get(i))));
             });
         }
         // system info
@@ -334,9 +367,8 @@ impl App {
             let _ = std::fs::remove_file(e.with_extension("old"));
         }
 
-        let cfg = Config::load();
         let game = check_game(&cfg.game_dir);
-        let mut builds: [BuildState; 2] = Default::default();
+        let mut builds: Vec<BuildState> = (0..repos::len()).map(|_| BuildState::default()).collect();
         for b in builds.iter_mut() {
             b.loading = true;
         }
@@ -349,7 +381,9 @@ impl App {
             _ => Page::Play,
         };
         let auto_bench = std::env::var("GTA6_BENCH").is_ok();
+        let skip_intro = cfg.skip_intro;
         load_game_art(tx.clone(), cfg.game_dir.clone());
+        let (intro_n, intro_rx) = intro::start_decoder(skip_intro);
         let mut app = App {
             cfg,
             page,
@@ -374,7 +408,12 @@ impl App {
             tracker_loading: true,
             confirm_src: None,
             intro_exit: None,
-            intro_done: false,
+            reveal_t0: if skip_intro { -10.0 } else { 1.0e9 },
+            intro_done: skip_intro,
+            intro_n,
+            intro_rx,
+            intro_tex: None,
+            intro_idx: usize::MAX,
             child: None,
             game,
             game_checked: 0.0,
@@ -395,7 +434,7 @@ impl App {
         b.installed = b
             .releases
             .iter()
-            .map(|r| net::find_exe(&net::build_dir(REPOS[i].id, &r.tag), REPOS[i].exes).is_some())
+            .map(|r| net::find_exe(&net::build_dir(&repos::get(i).id, &r.tag), &repos::get(i).exes).is_some())
             .collect();
     }
 
@@ -409,12 +448,13 @@ impl App {
                             self.builds[i].releases = v;
                             self.builds[i].error = None;
                             // select the installed-active tag, else the newest
-                            if let Some(tag) = self.cfg.active_tag.get(REPOS[i].id) {
+                            if let Some(tag) = self.cfg.active_tag.get(&repos::get(i).id) {
                                 if let Some(p) = self.builds[i].releases.iter().position(|r| &r.tag == tag) {
                                     self.builds[i].sel = p;
                                 }
                             }
                             self.refresh_installed(i);
+                            self.maybe_auto_update(i);
                         }
                         Err(e) => self.builds[i].error = Some(e),
                     }
@@ -425,13 +465,13 @@ impl App {
                     match res {
                         Ok((verified, hash)) => {
                             self.builds[i].verify = Some((verified, hash));
-                            self.cfg.active_tag.insert(REPOS[i].id.into(), tag.clone());
+                            self.cfg.active_tag.insert(repos::get(i).id.clone(), tag.clone());
                             if self.cfg.active_repo.is_empty() {
-                                self.cfg.active_repo = REPOS[i].id.into();
+                                self.cfg.active_repo = repos::get(i).id.clone();
                             }
                             self.cfg.save();
                             self.refresh_installed(i);
-                            self.toast(format!("{} {} installed", REPOS[i].title, tag));
+                            self.toast(format!("{} {} installed", repos::get(i).title.clone(), tag));
                         }
                         Err(e) => {
                             self.builds[i].error = Some(e.clone());
@@ -494,12 +534,12 @@ impl App {
                     self.builds[i].src = None;
                     match r {
                         Ok(tag) => {
-                            self.cfg.active_tag.insert(REPOS[i].id.into(), tag.clone());
-                            self.cfg.active_repo = REPOS[i].id.into();
+                            self.cfg.active_tag.insert(repos::get(i).id.clone(), tag.clone());
+                            self.cfg.active_repo = repos::get(i).id.clone();
                             self.cfg.save();
                             self.builds[i].error = None;
                             self.refresh_installed(i);
-                            self.toast(format!("{} built from source ({tag})", REPOS[i].title));
+                            self.toast(format!("{} built from source ({tag})", repos::get(i).title.clone()));
                         }
                         Err(e) => {
                             self.builds[i].error = Some(e.clone());
@@ -520,9 +560,9 @@ impl App {
     }
 
     fn active(&self) -> Option<(usize, String)> {
-        let i = REPOS.iter().position(|r| r.id == self.cfg.active_repo)?;
-        let tag = self.cfg.active_tag.get(REPOS[i].id)?.clone();
-        net::find_exe(&net::build_dir(REPOS[i].id, &tag), REPOS[i].exes)?;
+        let i = repos::index_of_id(&self.cfg.active_repo)?;
+        let tag = self.cfg.active_tag.get(&repos::get(i).id)?.clone();
+        net::find_exe(&net::build_dir(&repos::get(i).id, &tag), &repos::get(i).exes)?;
         Some((i, tag))
     }
 
@@ -541,12 +581,12 @@ impl App {
             self.toast("Install a build first");
             return;
         };
-        let repo = &REPOS[i];
-        let Some(exe) = net::find_exe(&net::build_dir(repo.id, &tag), repo.exes) else {
+        let repo = &repos::get(i);
+        let Some(exe) = net::find_exe(&net::build_dir(&repo.id, &tag), &repo.exes) else {
             self.toast("Build files are missing, reinstall it");
             return;
         };
-        let cwd = launch_cwd(repo.id, &exe, &self.cfg.game_dir);
+        let cwd = launch_cwd(&repo.id, &exe, &self.cfg.game_dir);
         match Command::new(&exe).current_dir(cwd).spawn() {
             Ok(c) => {
                 self.child = Some(c);
@@ -565,7 +605,7 @@ impl App {
         self.builds[i].error = None;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let r = net::install(&REPOS[i], &rel, |f, s| {
+            let r = net::install(&repos::get(i), &rel, |f, s| {
                 let _ = tx.send(Msg::Progress(i, f, s.to_string()));
             })
             .map(|(_, v)| match v {
@@ -581,7 +621,7 @@ impl App {
             self.toast("Install VIctory NVIDIA first");
             return;
         };
-        let Some(src) = net::find_exe(&net::build_dir("victory-nvidia", &tag), &["victory.exe"]) else {
+        let Some(src) = net::find_exe(&net::build_dir("victory-nvidia", &tag), &["victory.exe".to_string()]) else {
             self.toast("victory.exe not found");
             return;
         };
@@ -593,6 +633,56 @@ impl App {
         match std::fs::copy(&src, game.join("victory.exe")) {
             Ok(_) => self.toast("victory.exe copied next to the game executable"),
             Err(e) => self.toast(format!("Copy failed: {e}")),
+        }
+    }
+
+    /// Adds a project (from Discover or the start screen) to the list and starts reading its releases.
+    pub fn add_repo(&mut self, owner: &str, repo: &str, title: &str, tagline: &str) -> usize {
+        if let Some(i) = repos::index_of_repo(&format!("{owner}/{repo}")) {
+            return i;
+        }
+        let i = repos::add(owner, repo, title, tagline);
+        self.builds.push(BuildState { loading: true, ..Default::default() });
+        self.cfg.extra_repos.push(cfg::ExtraRepo { owner: owner.into(), repo: repo.into(), title: title.into(), tagline: tagline.chars().take(160).collect() });
+        self.cfg.save();
+        let (tx1, tx2) = (self.tx.clone(), self.tx.clone());
+        std::thread::spawn(move || {
+            let _ = tx1.send(Msg::Releases(i, net::fetch_releases(&repos::get(i))));
+        });
+        std::thread::spawn(move || {
+            let _ = tx2.send(Msg::Head(i, srcbuild::fetch_head(&repos::get(i))));
+        });
+        i
+    }
+
+    /// Text of the newer version for project `i`, if there is one.
+    pub fn build_update(&self, i: usize) -> Option<String> {
+        update_for(&self.cfg, self.builds.get(i)?, &repos::get(i).id)
+    }
+
+    /// One click: a release build installs the newest release; a source build asks before rebuilding.
+    pub fn update_build(&mut self, i: usize) {
+        let is_src = self.cfg.active_tag.get(&repos::get(i).id).map(|t| t.starts_with("src-")).unwrap_or(false);
+        if is_src {
+            self.confirm_src = Some(i);
+        } else if let Some(p) = self.builds[i].releases.iter().position(|r| r.asset.is_some()) {
+            self.builds[i].sel = p;
+            self.start_install(i);
+        }
+    }
+
+    /// With "update builds automatically" on, newer releases of installed builds install by themselves.
+    fn maybe_auto_update(&mut self, i: usize) {
+        if !self.cfg.auto_update_builds || self.builds[i].progress.is_some() || self.running() {
+            return;
+        }
+        let is_src = self.cfg.active_tag.get(&repos::get(i).id).map(|t| t.starts_with("src-")).unwrap_or(true);
+        if is_src {
+            return; // building from source is never started without asking
+        }
+        if let Some(newer) = self.build_update(i) {
+            self.toast(format!("Updating {} to {}", repos::get(i).title, newer));
+            self.update_build(i);
         }
     }
 
@@ -611,7 +701,7 @@ impl App {
         let (tx1, tx2, tx3) = (self.tx.clone(), self.tx.clone(), self.tx.clone());
         std::thread::spawn(move || {
             let r = srcbuild::build_newest(
-                &REPOS[i],
+                &repos::get(i),
                 &cancel,
                 |s, f| {
                     let _ = tx1.send(Msg::SrcProgress(i, s.to_string(), f));
@@ -664,8 +754,8 @@ impl App {
             s.push_str(&format!("Frame generation: {}\n", sys::frame_gen_note(r.gpus.first())));
         }
         s.push_str("\nBuilds\n------\n");
-        for (i, r) in REPOS.iter().enumerate() {
-            let tag = self.cfg.active_tag.get(r.id).map(String::as_str).unwrap_or("not installed");
+        for (i, r) in repos::all().iter().enumerate() {
+            let tag = self.cfg.active_tag.get(&r.id).map(String::as_str).unwrap_or("not installed");
             s.push_str(&format!("{:<16}: {}  ({}/{})\n", r.title, tag, r.owner, r.repo));
             let _ = i;
         }
@@ -685,7 +775,7 @@ impl App {
 
     fn page_builds(&mut self, ui: &mut Ui, t: f32) {
         strong(ui, "Builds", 30.0);
-        label(ui, "Both forks are fetched from their GitHub releases. Files are checked against the published SHA-256 and nothing is started automatically.", 14.0, MUTED);
+        label(ui, "Each project is read from its GitHub releases. Downloads are checked against the published SHA-256 and nothing is started automatically. Add more projects from Discover.", 14.0, MUTED);
         ui.add_space(14.0);
         let mut install: Option<usize> = None;
         let mut refresh: Option<usize> = None;
@@ -693,19 +783,20 @@ impl App {
         let mut copy_game = false;
         let mut shortcut: Option<(usize, String)> = None;
         let mut src_ask: Option<usize> = None;
+        let mut update_now: Option<usize> = None;
         let mut src_stop: Option<usize> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            for i in 0..2 {
-                let repo = &REPOS[i];
+            for i in 0..repos::len() {
+                let repo = repos::get(i);
                 let b = &mut self.builds[i];
                 glass().show(ui, |ui| {
                     ui.set_width(ui.available_width() - 4.0);
                     ui.horizontal(|ui| {
                         let (lr, _) = ui.allocate_exact_size(vec2(62.0, 62.0), Sense::hover());
-                        rounded_image(ui, &self.logos.forks[i], lr, 15, Color32::WHITE);
+                        shell::repo_logo_with(&self.logos, ui, i, lr, 15);
                         ui.vertical(|ui| {
-                            strong(ui, repo.title, 22.0);
-                            label(ui, repo.tagline, 13.0, MUTED);
+                            strong(ui, &repo.title, 22.0);
+                            label(ui, &repo.tagline, 13.0, MUTED);
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if button(ui, "GitHub", vec2(90.0, 32.0), Kind::Ghost, true).clicked() {
@@ -717,6 +808,17 @@ impl App {
                         });
                     });
                     ui.add_space(10.0);
+                    if let Some(newer) = update_for(&self.cfg, b, &repo.id) {
+                        if b.progress.is_none() && b.src.is_none() {
+                            ui.horizontal(|ui| {
+                                chip(ui, &format!("Update available: {newer}"), ORANGE);
+                                if button(ui, "Update now", vec2(140.0, 34.0), Kind::Primary, true).clicked() {
+                                    update_now = Some(i);
+                                }
+                            });
+                            ui.add_space(8.0);
+                        }
+                    }
 
                     if b.loading {
                         label(ui, "Loading releases...", 14.0, MUTED);
@@ -754,7 +856,7 @@ impl App {
                         ui.add_space(10.0);
 
                         let installed = b.installed.get(sel).copied().unwrap_or(false);
-                        let is_active = self.cfg.active_tag.get(repo.id) == Some(&rel.tag) && installed;
+                        let is_active = self.cfg.active_tag.get(&repo.id) == Some(&rel.tag) && installed;
                         if let Some((f, s)) = &b.progress {
                             progress_bar(ui, Id::new(("pb", i)), *f, 430.0, t);
                             label(ui, s, 13.0, MUTED);
@@ -768,7 +870,7 @@ impl App {
                                     activate = Some((i, rel.tag.clone()));
                                 }
                                 if installed && button(ui, "Open folder", vec2(130.0, 40.0), Kind::Ghost, true).clicked() {
-                                    open_path(&net::build_dir(repo.id, &rel.tag));
+                                    open_path(&net::build_dir(&repo.id, &rel.tag));
                                 }
                                 if installed && button(ui, "Desktop shortcut", vec2(160.0, 40.0), Kind::Ghost, true).clicked() {
                                     shortcut = Some((i, rel.tag.clone()));
@@ -819,7 +921,7 @@ impl App {
                             src_stop = Some(i);
                         }
                     } else {
-                        let built = b.head.as_ref().map(|h| self.cfg.active_tag.get(repo.id).map(|t| t == &format!("src-{}", h.sha)).unwrap_or(false)).unwrap_or(false);
+                        let built = b.head.as_ref().map(|h| self.cfg.active_tag.get(&repo.id).map(|t| t == &format!("src-{}", h.sha)).unwrap_or(false)).unwrap_or(false);
                         ui.horizontal(|ui| {
                             if button(ui, "Build newest from source", vec2(250.0, 40.0), Kind::Ghost, b.head.is_some()).clicked() {
                                 src_ask = Some(i);
@@ -840,6 +942,9 @@ impl App {
                 ui.add_space(14.0);
             }
         });
+        if let Some(i) = update_now {
+            self.update_build(i);
+        }
         if let Some(i) = src_ask {
             self.confirm_src = Some(i);
         }
@@ -855,13 +960,13 @@ impl App {
             self.builds[i].loading = true;
             let tx = self.tx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(Msg::Releases(i, net::fetch_releases(&REPOS[i])));
-                let _ = tx.send(Msg::Head(i, srcbuild::fetch_head(&REPOS[i])));
+                let _ = tx.send(Msg::Releases(i, net::fetch_releases(&repos::get(i))));
+                let _ = tx.send(Msg::Head(i, srcbuild::fetch_head(&repos::get(i))));
             });
         }
         if let Some((i, tag)) = activate {
-            self.cfg.active_tag.insert(REPOS[i].id.into(), tag);
-            self.cfg.active_repo = REPOS[i].id.into();
+            self.cfg.active_tag.insert(repos::get(i).id.clone(), tag);
+            self.cfg.active_repo = repos::get(i).id.clone();
             self.cfg.save();
         }
         if copy_game {
@@ -1006,6 +1111,12 @@ impl App {
         ui.add_space(14.0);
         let mut changed = false;
         let mut check = false;
+        let mut skip_changed = false;
+        let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if let Some(off) = std::env::var("GTA6_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+            area = area.vertical_scroll_offset(off);
+        }
+        area.show(ui, |ui| {
         glass().show(ui, |ui| {
             ui.set_width(ui.available_width() - 4.0);
             strong(ui, "Game folder", 18.0);
@@ -1035,7 +1146,7 @@ impl App {
         glass().show(ui, |ui| {
             ui.set_width(ui.available_width() - 4.0);
             strong(ui, "Background pictures", 18.0);
-            label(ui, "Drop your own screenshots (jpg, png, webp) into the folder below. They fade through slowly behind the launcher. Without them you get the animated sunset scene.", 13.0, MUTED);
+            label(ui, "Your game folder's own splash image is the backdrop by default. To use your own instead, drop screenshots (jpg, png, webp) into the folder below. They fade through slowly.", 13.0, MUTED);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if button(ui, "Open pictures folder", vec2(200.0, 36.0), Kind::Ghost, true).clicked() {
@@ -1057,13 +1168,34 @@ impl App {
             strong(ui, "How downloads are handled", 18.0);
             ui.add_space(4.0);
             for line in [
-                "Downloads come only from the two GitHub repositories listed on the Builds page.",
+                "Release downloads come only from the GitHub projects listed on the Builds page.",
                 "A file is deleted if its SHA-256 differs from the one the publisher gives.",
-                "When no hash is published you are told, and nothing is run until you press Launch.",
+                "Building from source runs the project's own build commands, so it asks first.",
+                "Discover only reads public tracker data from portwatch-vi.xyz and downloads nothing.",
                 "The builds are unsigned, so Windows SmartScreen may warn on first start.",
             ] {
                 label(ui, &format!("•  {line}"), 13.0, MUTED);
             }
+        });
+        ui.add_space(14.0);
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "Start animation", 18.0);
+            ui.add_space(4.0);
+            if ui.checkbox(&mut self.cfg.skip_intro, "Skip the start animation").changed() {
+                skip_changed = true;
+            }
+            label(ui, "You can also click or press Esc while it plays. Takes effect on the next start.", 12.0, MUTED);
+        });
+        ui.add_space(14.0);
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "Build updates", 18.0);
+            ui.add_space(4.0);
+            if ui.checkbox(&mut self.cfg.auto_update_builds, "Update installed builds automatically").changed() {
+                skip_changed = true;
+            }
+            label(ui, "When a newer release of an installed build is published, the launcher installs it on start (checksum verified). Builds made from source are never rebuilt without asking.", 12.0, MUTED);
         });
         ui.add_space(14.0);
         glass().show(ui, |ui| {
@@ -1082,6 +1214,10 @@ impl App {
                 }
             });
         });
+        });
+        if skip_changed {
+            self.cfg.save();
+        }
         if check {
             let tx = self.tx.clone();
             self.toast("Checking for updates");
@@ -1146,7 +1282,8 @@ impl eframe::App for App {
             }
         });
 
-        self.topbar(ui, title, t);
+        let kbar = ease_out((t - self.reveal_t0 + 0.1) / 0.6);
+        self.topbar(ui, title.translate(vec2(0.0, -(1.0 - kbar) * TITLE_H)), t);
 
         // toasts
         self.toasts.retain(|(_, t0)| t - *t0 < 4.5);
@@ -1175,9 +1312,9 @@ impl eframe::App for App {
                 .frame(glass().fill(Color32::from_rgb(18, 14, 36)))
                 .show(&ctx, |ui| {
                     ui.set_width(470.0);
-                    strong(ui, &format!("Build {} from source?", REPOS[i].title), 18.0);
+                    strong(ui, &format!("Build {} from source?", repos::get(i).title.clone()), 18.0);
                     ui.add_space(6.0);
-                    label(ui, &format!("This downloads the source of {}/{} from GitHub and compiles it on your PC. The project's own build commands run with your user rights, so only continue if you trust it.", REPOS[i].owner, REPOS[i].repo), 13.0, TEXT);
+                    label(ui, &format!("This downloads the source of {}/{} from GitHub and compiles it on your PC. The project's own build commands run with your user rights, so only continue if you trust it.", repos::get(i).owner.clone(), repos::get(i).repo.clone()), 13.0, TEXT);
                     ui.add_space(6.0);
                     label(ui, "It needs Git, Rust and the Visual Studio C++ build tools, about 10 GB of free disk space and 10 to 30 minutes. Rust may download the exact toolchain the project pins.", 12.5, MUTED);
                     ui.add_space(12.0);
@@ -1221,6 +1358,12 @@ fn main() -> eframe::Result<()> {
                 egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() }
             }))
             .with_title("GTA VI Launcher");
+    if let Some((w, h)) = std::env::var("GTA6_SIZE").ok().and_then(|s| {
+        let (w, h) = s.split_once('x')?;
+        Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
+    }) {
+        vp = vp.with_inner_size([w, h]);
+    }
     if std::env::var("GTA6_TOP").is_ok() {
         vp = vp.with_always_on_top();
     }
