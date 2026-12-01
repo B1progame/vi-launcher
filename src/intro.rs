@@ -67,6 +67,15 @@ impl App {
         if self.intro_done {
             return;
         }
+        if std::env::var("GTA6_DEBUG").is_ok() {
+            use std::io::Write;
+            let dt = ui.input(|i| i.unstable_dt);
+            if dt > 0.08 || (t * 4.0) as i32 != ((t - dt) * 4.0) as i32 {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(cfg::data_dir().join("intro-hitches.txt")) {
+                    let _ = writeln!(f, "t={:.2} dt={:.0}ms exit={:?} idx={}", t, dt * 1000.0, self.intro_exit, self.intro_idx);
+                }
+            }
+        }
         let n = self.intro_n;
         if n == 0 {
             self.intro_done = true;
@@ -87,7 +96,7 @@ impl App {
                     || i.key_pressed(egui::Key::Space)
                     || i.key_pressed(egui::Key::Enter)
             });
-        if self.intro_exit.is_none() && (skip || t > video_end - 1.3) {
+        if self.intro_exit.is_none() && (skip || t > video_end - 1.0) {
             self.intro_exit = Some(t);
             self.reveal_t0 = t + 0.8;
         }
@@ -113,10 +122,16 @@ slowest decode: {:.2} ms
         let want = ((t * FPS) as usize).min(n - 1);
         if let Some(rx) = &self.intro_rx {
             let mut newest = None;
-            while let Ok((i, img)) = rx.try_recv() {
-                newest = Some((i, img));
-                if i >= want {
-                    break;
+            // a frame is shown at its own time, never earlier: later frames wait in `intro_hold`
+            loop {
+                let item = self.intro_hold.take().or_else(|| rx.try_recv().ok());
+                match item {
+                    None => break,
+                    Some((i, img)) if i > want => {
+                        self.intro_hold = Some((i, img));
+                        break;
+                    }
+                    Some(x) => newest = Some(x),
                 }
             }
             if let Some((i, ci)) = newest {

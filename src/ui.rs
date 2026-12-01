@@ -70,7 +70,7 @@ pub struct Backgrounds {
     pub splash: Option<TextureHandle>,
 }
 
-fn vgradient(p: &Painter, rect: Rect, stops: &[(f32, Color32)]) {
+pub fn vgradient(p: &Painter, rect: Rect, stops: &[(f32, Color32)]) {
     let mut m = Mesh::default();
     for (i, (t, c)) in stops.iter().enumerate() {
         let y = rect.top() + rect.height() * t;
@@ -85,7 +85,7 @@ fn vgradient(p: &Painter, rect: Rect, stops: &[(f32, Color32)]) {
     p.add(Shape::mesh(m));
 }
 
-fn hgradient(p: &Painter, rect: Rect, left: Color32, right: Color32) {
+pub fn hgradient(p: &Painter, rect: Rect, left: Color32, right: Color32) {
     let mut m = Mesh::default();
     m.colored_vertex(rect.left_top(), left);
     m.colored_vertex(rect.right_top(), right);
