@@ -238,7 +238,7 @@ impl App {
                         _ => {
                             module(ui, "GTA VI Launcher", |ui| {
                                 row(ui, &format!("Version {}", env!("CARGO_PKG_VERSION")), "An unofficial community tool.", |ui| {
-                                    if button(ui, "Check for updates", vec2(170.0, 34.0), Kind::Ghost, true).clicked() {
+                                    if button(ui, if self.checking { "Checking..." } else { "Check for updates" }, vec2(170.0, 34.0), Kind::Ghost, !self.checking).clicked() {
                                         check = true;
                                     }
                                 });
@@ -263,7 +263,8 @@ impl App {
         if tour {
             self.start_tour(t);
         }
-        if check {
+        if check && !self.checking {
+            self.checking = true;
             let tx = self.tx.clone();
             self.toast("Checking for updates");
             std::thread::spawn(move || match net::check_update() {

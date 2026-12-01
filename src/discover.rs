@@ -31,6 +31,7 @@ pub struct Tracker {
     pub updated: String,
     pub picks: Vec<Pick>,
     pub total: usize,
+    pub taken: Vec<(String, String)>,
 }
 
 fn num(v: &Value) -> f32 {
@@ -61,8 +62,13 @@ pub fn fetch() -> Result<Tracker, String> {
     let v: Value = resp.body_mut().read_json().map_err(|e| format!("Unreadable tracker data: {e}"))?;
     let efforts = v["efforts"].as_array().ok_or("The tracker data has no project list")?;
     let mut picks = Vec::new();
+    let mut taken = Vec::new();
     for e in efforts {
         let repo = s(&e["repo"]);
+        if safe_repo(&repo) && !e["nuked"].is_null() {
+            let note: String = s(&e["nuked"]["note"]).chars().take(220).collect();
+            taken.push((repo.to_lowercase(), format!("{} {}", s(&e["nuked"]["at"]), note).trim().to_string()));
+        }
         if !safe_repo(&repo) || !e["nuked"].is_null() {
             continue;
         }
@@ -87,7 +93,7 @@ pub fn fetch() -> Result<Tracker, String> {
             tier: s(&e["tier"]),
         });
     }
-    Ok(Tracker { updated: s(&v["updated"]), picks, total: efforts.len() })
+    Ok(Tracker { updated: s(&v["updated"]), picks, total: efforts.len(), taken })
 }
 
 pub fn vendor_of(gpu: &str) -> Option<&'static str> {
@@ -258,6 +264,9 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 if n == 0 {
                                     chip(ui, "Best match", PINK);
+                                }
+                                if self.new_ids.contains(&p.repo.to_lowercase()) {
+                                    chip(ui, "New on PortWatch", ORANGE);
                                 }
                                 if p.verified { chip(ui, "Verified by PortWatch", GOOD) } else { chip(ui, "Self-reported", WARN) }
                                 let fcol = if p.fps >= 20.0 { GOOD } else if p.fps >= 8.0 { WARN } else { BAD };

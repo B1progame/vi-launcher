@@ -209,6 +209,8 @@ struct App {
     guide: Option<usize>,
     tour: Option<tour::Tour>,
     stat_t: f32,
+    new_ids: Vec<String>,
+    checking: bool,
     set_sec: usize,
     set_t0: f32,
     disc_v: u8,
@@ -315,8 +317,12 @@ impl App {
         // community tracker used by the Discover page
         {
             let tx = tx.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(Msg::Tracker(discover::fetch()));
+            // the watcher: re-reads the tracker every 20 minutes while the launcher is open
+            std::thread::spawn(move || loop {
+                if tx.send(Msg::Tracker(discover::fetch())).is_err() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1200));
             });
         }
         // newest commit of each project
@@ -430,6 +436,8 @@ impl App {
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
             tour: None,
             stat_t: 0.0,
+            new_ids: Vec::new(),
+            checking: false,
             set_sec: 0,
             set_t0: -10.0,
             disc_v: 0,
@@ -460,7 +468,13 @@ impl App {
     }
 
     fn toast(&mut self, s: impl Into<String>) {
-        self.toasts.push((s.into(), self.now));
+        let s = s.into();
+        // the same message is shown once: repeating it just keeps the existing one alive
+        if let Some(e) = self.toasts.iter_mut().find(|(m, _)| *m == s) {
+            e.1 = self.now;
+        } else {
+            self.toasts.push((s, self.now));
+        }
     }
 
     fn refresh_installed(&mut self, i: usize) {
@@ -551,6 +565,28 @@ impl App {
                 }
                 Msg::Tracker(r) => {
                     self.tracker_loading = false;
+                    if let Ok(tr) = &r {
+                        let ids: Vec<String> = tr.picks.iter().map(|p| p.repo.to_lowercase()).collect();
+                        if !self.cfg.seen_tracker.is_empty() {
+                            let fresh: Vec<String> = ids.iter().filter(|i| !self.cfg.seen_tracker.contains(i)).cloned().collect();
+                            if !fresh.is_empty() {
+                                self.toast(format!("{} new build{} on PortWatch. See Discover.", fresh.len(), if fresh.len() == 1 { "" } else { "s" }));
+                                self.new_ids.extend(fresh);
+                            }
+                        }
+                        for k in 0..repos::len() {
+                            let r = repos::get(k);
+                            if tr.taken.iter().any(|(x, _)| *x == format!("{}/{}", r.owner, r.repo).to_lowercase()) {
+                                self.toast(format!("{} was taken down. It can no longer be installed.", r.title));
+                            }
+                        }
+                        for i in ids {
+                            if !self.cfg.seen_tracker.contains(&i) {
+                                self.cfg.seen_tracker.push(i);
+                            }
+                        }
+                        self.cfg.save();
+                    }
                     self.tracker = Some(r);
                 }
                 Msg::Head(i, r) => match r {
@@ -595,14 +631,22 @@ impl App {
                         }
                     }
                 }
-                Msg::Update(u) => self.update = u,
+                Msg::Update(u) => {
+                    self.update = u;
+                    self.checking = false;
+                    self.toasts.retain(|(m, _)| m != "Checking for updates");
+                }
                 Msg::UpdateProgress(f) => self.updating = Some(f),
                 Msg::UpdateDone => std::process::exit(0),
                 Msg::UpdateFailed(e) => {
                     self.updating = None;
                     self.toast(format!("Update failed: {e}"));
                 }
-                Msg::Toast(s) => self.toast(s),
+                Msg::Toast(s) => {
+                    self.checking = false;
+                    self.toasts.retain(|(m, _)| m != "Checking for updates");
+                    self.toast(s);
+                }
             }
         }
     }
@@ -848,6 +892,11 @@ impl App {
             ui.add_space(8.0);
             for i in 0..repos::len() {
                 let repo = repos::get(i);
+                let taken: Option<String> = match &self.tracker {
+                    Some(Ok(tr)) => tr.taken.iter().find(|(r, _)| *r == format!("{}/{}", repo.owner, repo.repo).to_lowercase()).map(|(_, n)| n.clone()),
+                    _ => None,
+                };
+                let blocked = taken.is_some() || self.builds[i].error.as_deref().map(|e| e.contains("blocked this project")).unwrap_or(false);
                 let b = &mut self.builds[i];
                 glass().show(ui, |ui| {
                     ui.set_width(ui.available_width() - 4.0);
@@ -876,6 +925,11 @@ impl App {
                             chip(ui, &ct, cc);
                             label(ui, "A rule of thumb from your GPU, VRAM and RAM", 11.5, MUTED);
                         });
+                    }
+                    if blocked {
+                        ui.add_space(4.0);
+                        chip(ui, "TAKEN DOWN", BAD);
+                        label(ui, &format!("This project was taken down (copyright notice). {} Installing and building are turned off.", taken.clone().unwrap_or_default()), 12.5, BAD);
                     }
                     ui.add_space(6.0);
                     if let Some(newer) = update_for(&self.cfg, b, &repo.id) {
@@ -933,7 +987,7 @@ impl App {
                         } else {
                             ui.horizontal(|ui| {
                                 let txt = if installed { "Reinstall" } else { "Download & install" };
-                                let ib = button(ui, txt, vec2(190.0, 40.0), Kind::Primary, rel.asset.is_some());
+                                let ib = button(ui, txt, vec2(190.0, 40.0), Kind::Primary, rel.asset.is_some() && !blocked);
                                 if i == 0 || ui.ctx().data(|d| d.get_temp::<Rect>(Id::new(("tour_target", "install".to_string())))).is_none() {
                                     tour::set_target(ui.ctx(), "install", ib.rect);
                                 }
@@ -1028,7 +1082,7 @@ impl App {
                     } else {
                         let built = b.head.as_ref().map(|h| self.cfg.active_tag.get(&repo.id).map(|t| t == &format!("src-{}", h.sha)).unwrap_or(false)).unwrap_or(false);
                         ui.horizontal(|ui| {
-                            if button(ui, "Build newest from source", vec2(250.0, 40.0), Kind::Ghost, b.head.is_some()).clicked() {
+                            if button(ui, "Build newest from source", vec2(250.0, 40.0), Kind::Ghost, b.head.is_some() && !blocked).clicked() {
                                 src_ask = Some(i);
                             }
                             if built {

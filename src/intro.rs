@@ -11,7 +11,7 @@ const INTRO_ZIP: &[u8] = include_bytes!("../assets/intro_frames.zip");
 /// Where the camera flies into: the middle of the title (as fractions of the frame).
 const FOCUS: (f32, f32) = (0.5, 0.27);
 /// Seconds the exit takes: a zoom through the title, then the flash clears onto the app.
-const EXIT_SECS: f32 = 1.2;
+const EXIT_SECS: f32 = 1.0;
 const ZOOM_PART: f32 = 0.5;
 
 /// Starts a worker that decodes the frames in order, a few ahead of playback, so the UI thread never waits on it.
@@ -87,7 +87,7 @@ impl App {
                     || i.key_pressed(egui::Key::Space)
                     || i.key_pressed(egui::Key::Enter)
             });
-        if self.intro_exit.is_none() && (skip || t > video_end - 0.35) {
+        if self.intro_exit.is_none() && (skip || t > video_end - 1.3) {
             self.intro_exit = Some(t);
             self.reveal_t0 = t + 0.8;
         }

@@ -39,6 +39,8 @@ pub struct Config {
     #[serde(default)]
     pub autostart: bool,
     #[serde(default)]
+    pub seen_tracker: Vec<String>,
+    #[serde(default)]
     pub launch_args: HashMap<String, String>,
     #[serde(default)]
     pub bench_history: Vec<HistEntry>,

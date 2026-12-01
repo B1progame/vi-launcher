@@ -45,6 +45,7 @@ pub fn gh_error(e: ureq::Error) -> String {
             "GitHub's hourly request limit for this PC was reached. Try again in a while. Answers are cached for 10 minutes.".into()
         }
         ureq::Error::StatusCode(404) => "Not found on GitHub".into(),
+        ureq::Error::StatusCode(451) => "GitHub has blocked this project for legal reasons (a copyright takedown), so it cannot be downloaded.".into(),
         other => format!("Could not reach GitHub: {other}"),
     }
 }
@@ -239,7 +240,10 @@ pub fn install(
         .get(&asset.url)
         .header("User-Agent", "GTA6-Launcher")
         .call()
-        .map_err(|e| format!("Download failed: {e}"))?;
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(451) => "Download failed: GitHub has blocked this project for legal reasons (a copyright takedown).".to_string(),
+            e => format!("Download failed: {e}"),
+        })?;
     let total = resp
         .headers()
         .get("content-length")
@@ -382,7 +386,10 @@ pub fn apply_update(u: &Update, mut progress: impl FnMut(f32)) -> Result<(), Str
         .get(&u.asset.url)
         .header("User-Agent", "vi-launcher")
         .call()
-        .map_err(|e| format!("Download failed: {e}"))?;
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(451) => "Download failed: GitHub has blocked this project for legal reasons (a copyright takedown).".to_string(),
+            e => format!("Download failed: {e}"),
+        })?;
     let total = resp
         .headers()
         .get("content-length")
