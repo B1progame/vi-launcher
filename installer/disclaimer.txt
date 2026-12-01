@@ -2,6 +2,6 @@ GTA VI Launcher is an unofficial, independent community tool.
 
 It is NOT affiliated with, endorsed by or sponsored by Rockstar Games, Take-Two Interactive, Microsoft, Xbox, NVIDIA, AMD, or the authors of the projects it can download (Foxhound and VIctory NVIDIA).
 
-It contains no game files, code or assets of any game. You need your own legally obtained copy of the game. The launcher only downloads from the two GitHub projects you see on its Builds page and checks each file against the SHA-256 the publisher gives.
+It contains no game files, code or assets of any game. You need your own legally obtained copy of the game. The launcher only downloads from the GitHub projects you see on its Builds page (the ones built in, plus any you add yourself) and checks each file against the SHA-256 the publisher gives.
 
 All trademarks and product names belong to their owners. Use at your own risk.

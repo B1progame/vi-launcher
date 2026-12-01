@@ -97,6 +97,28 @@ fn hgradient(p: &Painter, rect: Rect, left: Color32, right: Color32) {
 }
 
 /// Procedural sunset scene used until real screenshots are dropped into assets/backgrounds.
+/// The backdrop for every page but Home: deep violet with slow pink and violet glows.
+fn dark_theme(p: &Painter, r: Rect, t: f32) {
+    vgradient(
+        p,
+        r,
+        &[
+            (0.0, Color32::from_rgb(11, 8, 26)),
+            (0.55, Color32::from_rgb(20, 11, 42)),
+            (1.0, Color32::from_rgb(12, 7, 24)),
+        ],
+    );
+    let glows = [(0.12, 0.10, PINK, 340.0), (0.92, 0.22, Color32::from_rgb(110, 70, 255), 380.0), (0.55, 1.05, Color32::from_rgb(255, 90, 120), 420.0)];
+    for (i, (gx, gy, col, rad)) in glows.iter().enumerate() {
+        let f = i as f32;
+        let c = pos2(r.left() + r.width() * (gx + 0.03 * (t * 0.08 + f * 2.0).sin()), r.top() + r.height() * (gy + 0.03 * (t * 0.06 + f).cos()));
+        for k in 0..8 {
+            let kk = k as f32 / 8.0;
+            p.circle_filled(c, rad * (1.0 - kk * 0.85), alpha(*col, 5));
+        }
+    }
+}
+
 fn procedural(p: &Painter, r: Rect, t: f32) {
     vgradient(
         p,
@@ -187,10 +209,14 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
     } else {
         vec![]
     };
-    let photo = !list.is_empty();
-    if !photo {
+    // only the Home page shows the game art; every other page sits on the dark themed backdrop
+    let photo = !list.is_empty() && focus > 0.003;
+    if list.is_empty() && focus > 0.5 {
         procedural(p, full, t);
     } else {
+        dark_theme(p, full, t);
+    }
+    if photo {
         let n = list.len();
         let slot = 12.0;
         let idx = (t / slot) as usize % n;
@@ -211,13 +237,12 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
                 Color32::from_white_alpha((255.0 * a) as u8),
             );
         };
-        p.rect_filled(full, CornerRadius::ZERO, Color32::BLACK);
-        draw(list[idx], local, 1.0);
+        draw(list[idx], local, focus);
         if n > 1 && local > slot - 1.4 {
-            draw(list[(idx + 1) % n], 0.0, (local - (slot - 1.4)) / 1.4);
+            draw(list[(idx + 1) % n], 0.0, (local - (slot - 1.4)) / 1.4 * focus);
         }
         // tint the photo into the launcher palette and dim it
-        p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(12, 5, 30, (205.0 - 150.0 * focus) as u8));
+        p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(12, 5, 30, ((205.0 - 150.0 * focus) * focus) as u8));
         if focus > 0.01 {
             // a soft glow breathing behind the logo
             let c = pos2(full.center().x + par.x * 0.6, full.top() + full.height() * 0.33);
@@ -479,19 +504,67 @@ pub fn caption_button(ui: &mut Ui, rect: Rect, kind: u8) -> Response {
     resp
 }
 
-/// Rounded tile with the project's first letter, colored from its name.
-pub fn generic_logo(ui: &Ui, name: &str, rect: Rect, radius: u8) {
-    let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-    let pal = [
-        (PINK, ORANGE),
-        (Color32::from_rgb(124, 92, 255), PINK),
-        (Color32::from_rgb(70, 160, 255), Color32::from_rgb(124, 92, 255)),
-        (ORANGE, Color32::from_rgb(255, 61, 139)),
-        (Color32::from_rgb(40, 190, 140), Color32::from_rgb(70, 160, 255)),
-    ];
-    let (a, b) = pal[h as usize % pal.len()];
+/// A generated logo for a project without artwork: a gradient and a pattern chosen from its name,
+/// with its first letter on top. Each name always gets the same, distinct mark.
+pub fn generic_logo(ui: &Ui, name: &str, rect: Rect, _radius: u8) {
+    let h = name.bytes().fold(2166136261u32, |a, b| (a ^ b as u32).wrapping_mul(16777619));
+    let key = Id::new(("gen_logo", name.to_string()));
+    let tex = match ui.ctx().data(|d| d.get_temp::<TextureHandle>(key)) {
+        Some(t) => t,
+        None => {
+            let img = make_logo_image(h);
+            let t = ui.ctx().load_texture(format!("logo_{name}"), img, eframe::egui::TextureOptions::LINEAR);
+            ui.ctx().data_mut(|d| d.insert_temp(key, t.clone()));
+            t
+        }
+    };
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(radius), lerp_color(a, b, 0.35));
-    let ch = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-    p.text(rect.center(), Align2::CENTER_CENTER, ch, black(rect.height() * 0.55), Color32::WHITE);
+    p.image(tex.id(), rect, Rect::from_min_max(eframe::egui::pos2(0.0, 0.0), eframe::egui::pos2(1.0, 1.0)), Color32::WHITE);
+    let ch = name.chars().find(|c| c.is_alphanumeric()).unwrap_or('?').to_uppercase().to_string();
+    p.text(rect.center() + vec2(0.0, rect.height() * 0.02), Align2::CENTER_CENTER, &ch, black(rect.height() * 0.5), Color32::from_black_alpha(70));
+    p.text(rect.center(), Align2::CENTER_CENTER, ch, black(rect.height() * 0.5), Color32::WHITE);
+}
+
+fn make_logo_image(h: u32) -> eframe::egui::ColorImage {
+    const S: usize = 128;
+    let pal = [
+        (Color32::from_rgb(255, 61, 139), Color32::from_rgb(255, 150, 60)),
+        (Color32::from_rgb(124, 92, 255), Color32::from_rgb(255, 80, 170)),
+        (Color32::from_rgb(40, 130, 255), Color32::from_rgb(130, 90, 255)),
+        (Color32::from_rgb(255, 120, 40), Color32::from_rgb(235, 40, 110)),
+        (Color32::from_rgb(20, 190, 150), Color32::from_rgb(50, 120, 255)),
+        (Color32::from_rgb(235, 70, 200), Color32::from_rgb(90, 70, 230)),
+        (Color32::from_rgb(250, 190, 50), Color32::from_rgb(255, 90, 90)),
+    ];
+    let (a, b) = pal[(h >> 3) as usize % pal.len()];
+    let pat = (h >> 11) % 6;
+    let ph = ((h >> 17) % 100) as f32 / 100.0;
+    let mut px = vec![Color32::TRANSPARENT; S * S];
+    let rad = S as f32 * 0.24;
+    for y in 0..S {
+        for x in 0..S {
+            let (fx, fy) = (x as f32 / S as f32, y as f32 / S as f32);
+            let g = ((fx + fy) * 0.5 + ph * 0.2).clamp(0.0, 1.0);
+            let mut c = lerp_color(a, b, g);
+            // pattern: a light or dark veil on top of the gradient
+            let v: f32 = match pat {
+                0 => { let d = ((fx - 1.0).powi(2) + (fy - 0.0).powi(2)).sqrt(); if ((d * 7.0 + ph).fract()) < 0.5 { 0.16 } else { 0.0 } }
+                1 => if (((fx + fy) * 7.0 + ph).fract()) < 0.5 { 0.14 } else { 0.0 },
+                2 => { let (cx, cy) = ((fx * 6.0 + ph).fract() - 0.5, (fy * 6.0).fract() - 0.5); if cx * cx + cy * cy < 0.07 { 0.20 } else { 0.0 } }
+                3 => { let q = ((fy * 5.0 + (fx - 0.5).abs() * 2.5 + ph).fract()) < 0.45; if q { 0.15 } else { 0.0 } }
+                4 => { let d = ((fx - 0.3).powi(2) + (fy - 0.25).powi(2)).sqrt(); (0.35 - d).max(0.0) * 0.8 }
+                _ => if ((fx * 6.0 + ph).fract() < 0.08) || ((fy * 6.0).fract() < 0.08) { 0.17 } else { 0.0 },
+            };
+            c = lerp_color(c, Color32::WHITE, v);
+            // soft vignette so the letter reads
+            let dc = ((fx - 0.5).powi(2) + (fy - 0.5).powi(2)).sqrt();
+            c = lerp_color(c, Color32::from_rgb(20, 8, 40), (dc - 0.35).max(0.0) * 0.5);
+            // rounded-rect coverage
+            let (qx, qy) = ((x as f32 + 0.5 - S as f32 / 2.0).abs() - (S as f32 / 2.0 - rad), (y as f32 + 0.5 - S as f32 / 2.0).abs() - (S as f32 / 2.0 - rad));
+            let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - rad;
+            let cov = (0.5 - d).clamp(0.0, 1.0);
+            px[y * S + x] = Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (cov * 255.0) as u8);
+        }
+    }
+    eframe::egui::ColorImage { size: [S, S], source_size: eframe::egui::vec2(S as f32, S as f32), pixels: px }
 }

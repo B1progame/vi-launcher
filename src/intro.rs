@@ -87,7 +87,7 @@ impl App {
                     || i.key_pressed(egui::Key::Space)
                     || i.key_pressed(egui::Key::Enter)
             });
-        if self.intro_exit.is_none() && (skip || (done == steps.len() && t > video_end + 0.2) || t > video_end + 3.0) {
+        if self.intro_exit.is_none() && (skip || t > video_end + 2.0) {
             self.intro_exit = Some(t);
             self.reveal_t0 = t + 0.8;
         }

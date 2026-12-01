@@ -27,6 +27,8 @@ pub struct Config {
     pub skip_intro: bool,
     #[serde(default)]
     pub auto_update_builds: bool,
+    #[serde(default)]
+    pub tour_done: bool,
     pub game_dir: String,
     pub active_repo: String,
     pub active_tag: HashMap<String, String>,

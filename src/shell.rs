@@ -76,6 +76,8 @@ impl App {
             );
         }
         for (n, (r, pg, name, icon)) in tabs.iter().enumerate() {
+            let key = match *pg { Page::Builds => "tab_builds", Page::Discover => "tab_discover", Page::Stats => "tab_stats", Page::Bench => "tab_bench", Page::Settings => "tab_settings", _ => "tab_play" };
+            crate::tour::set_target(&ctx, key, *r);
             let resp = ui.interact(*r, Id::new(("tab", n)), Sense::click());
             let hov = ctx.animate_bool_with_time(Id::new(("tabh", n)), resp.hovered(), 0.14);
             let active = *pg == self.page;

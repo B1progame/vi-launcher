@@ -7,15 +7,16 @@ A desktop launcher, build manager and live performance monitor for community GTA
 ## What it does
 
 - **Play**: choose a build, launch it, and see GPU, VRAM, CPU and memory use at a glance. The backdrop is read from `xbs_splash.png` in your own game folder at runtime and is never copied.
-- **Builds**: lists the releases of two third-party projects straight from GitHub and installs the one you pick.
+- **Guided tour**: on first launch the app asks whether you want a tour; an animated mouse pointer then shows where everything is. Replay it any time from Settings. Only Home shows the game art, other pages use the dark themed backdrop.
+- **Builds**: lists the releases of third-party projects (two built in, any tracker build you add) straight from GitHub and installs the one you pick.
   - [Foxhound](https://github.com/readmet3xt-lab/foxhound)
   - [VIctory NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)
   - Each download is checked against the SHA-256 the publisher gives. A mismatch deletes the file. If no hash is published you are told. Nothing is started until you press Launch.
   - Optional desktop shortcuts with each project's logo.
 - **Build the newest version**: next to each project's releases, a button clones the latest commit and compiles it on your PC with the project's own documented build command (needs Git, Rust and the Visual Studio C++ build tools). It asks for confirmation first, shows live progress and can be cancelled.
-- **Builds, best first**: the Builds page opens with the two best matches for your GPU (match score, fps, Verified badge) and lists every other build for your PC, which you can use or add. The home screen stays clean: a short checklist until a build is installed, then just the active build.
+- **Builds, best first**: the Builds page opens with the two best matches for your GPU (match score, fps, Verified badge) and lists every other build for your PC, which you can use or add. The home screen stays free: just the title, your live numbers and the Launch button.
 - **Guided setup**: after a first install the launcher opens a short "what to do next" guide for that build (game folder, where files go, DLSS files, what to expect on first start). It stays available as "Next steps".
-- **Any tracker build**: projects found in Discover can be added with one click, then installed from a release or built from source. The start screen shows the two best matches for your GPU.
+- **Any tracker build**: projects found in Discover can be added with one click, then installed from a release or built from source.
 - **Discover**: reads the community tracker at [portwatch-vi.xyz](https://portwatch-vi.xyz), drops removed or archived projects, keeps the ones made for your GPU vendor and ranks them by reported fps, rendering, stability and verification. The figures are community reports that this launcher does not check.
 - **Live stats**: GPU load, VRAM, temperature, power and clocks (through `nvidia-smi`), CPU per thread, memory, and the CPU and memory use of a running build. Sampled once a second on your machine, nothing is sent anywhere.
 - **Benchmark**: short CPU, memory and disk tests plus a system report, with an export that bundles the logs both projects ask for in bug reports.
@@ -56,7 +57,7 @@ The intro is a [HyperFrames](https://hyperframes.heygen.com) project in `intro-v
 
 ## Privacy and safety
 
-- Network access is limited to the GitHub API and release downloads of the two projects above and of this repository's updates.
+- Network access is limited to the GitHub API and release downloads of the projects listed on the Builds page (built in or added by you) and of this repository's updates.
 - Your settings and downloaded builds live in `%LOCALAPPDATA%\GTA6-Launcher`.
 - The launcher only copies a file into your game folder if you press the explicit button for it on the Builds page.
 

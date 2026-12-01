@@ -11,6 +11,7 @@ mod repos;
 mod shell;
 mod srcbuild;
 mod stats;
+mod tour;
 mod ui;
 
 use std::os::windows::process::CommandExt;
@@ -204,6 +205,9 @@ struct App {
     confirm_src: Option<usize>,
     more_open: bool,
     guide: Option<usize>,
+    tour: Option<tour::Tour>,
+    welcome: bool,
+    welcomed: bool,
     intro_exit: Option<f32>,
     reveal_t0: f32,
     intro_done: bool,
@@ -412,6 +416,9 @@ impl App {
             confirm_src: None,
             more_open: false,
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
+            tour: None,
+            welcome: false,
+            welcomed: std::env::var("GTA6_PAGE").is_ok(),
             intro_exit: None,
             reveal_t0: if skip_intro { -10.0 } else { 1.0e9 },
             intro_done: skip_intro,
@@ -808,10 +815,12 @@ impl App {
                 let b = &mut self.builds[i];
                 glass().show(ui, |ui| {
                     ui.set_width(ui.available_width() - 4.0);
+                    let row_w = ui.available_width();
                     ui.horizontal(|ui| {
                         let (lr, _) = ui.allocate_exact_size(vec2(62.0, 62.0), Sense::hover());
                         shell::repo_logo_with(&self.logos, ui, i, lr, 15);
                         ui.vertical(|ui| {
+                            ui.set_max_width((row_w - 62.0 - 250.0).max(280.0));
                             strong(ui, &repo.title, 22.0);
                             label(ui, &repo.tagline, 13.0, MUTED);
                         });
@@ -880,7 +889,11 @@ impl App {
                         } else {
                             ui.horizontal(|ui| {
                                 let txt = if installed { "Reinstall" } else { "Download & install" };
-                                if button(ui, txt, vec2(190.0, 40.0), Kind::Primary, rel.asset.is_some()).clicked() {
+                                let ib = button(ui, txt, vec2(190.0, 40.0), Kind::Primary, rel.asset.is_some());
+                                if i == 0 || ui.ctx().data(|d| d.get_temp::<Rect>(Id::new(("tour_target", "install".to_string())))).is_none() {
+                                    tour::set_target(ui.ctx(), "install", ib.rect);
+                                }
+                                if ib.clicked() {
                                     install = Some(i);
                                 }
                                 if installed && !is_active && button(ui, "Use this build", vec2(150.0, 40.0), Kind::Ghost, true).clicked() {
@@ -1097,7 +1110,7 @@ impl App {
                         export = true;
                     }
                 });
-                label(ui, "The zip holds the report, the two newest VIctory play logs and its crash log, which is what both forks ask for.", 12.0, MUTED);
+                label(ui, "The zip holds the report, the two newest VIctory play logs and its crash log, which is what the projects ask for.", 12.0, MUTED);
             });
         });
         if start {
@@ -1209,6 +1222,17 @@ impl App {
                 skip_changed = true;
             }
             label(ui, "You can also click or press Esc while it plays. Takes effect on the next start.", 12.0, MUTED);
+        });
+        ui.add_space(14.0);
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "Guided tour", 18.0);
+            ui.add_space(4.0);
+            label(ui, "A mouse pointer walks you through every page and shows what each part does.", 12.0, MUTED);
+            ui.add_space(6.0);
+            if button(ui, "Replay the tour", vec2(180.0, 36.0), Kind::Ghost, true).clicked() {
+                self.start_tour(ui.input(|i| i.time) as f32);
+            }
         });
         ui.add_space(14.0);
         glass().show(ui, |ui| {
@@ -1362,6 +1386,7 @@ impl eframe::App for App {
         }
 
         self.guide_window(&ctx);
+        self.tour_ui(&ctx, t);
         self.intro(ui, full, t);
 
         ctx.request_repaint();
