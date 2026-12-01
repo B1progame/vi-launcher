@@ -243,32 +243,6 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
         }
         // tint the photo into the launcher palette and dim it
         p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(12, 5, 30, ((205.0 - 150.0 * focus) * focus) as u8));
-        if focus > 0.01 {
-            // a soft glow breathing behind the logo
-            let c = pos2(full.center().x + par.x * 0.6, full.top() + full.height() * 0.33);
-            let br = 0.65 + 0.35 * (t * 0.9).sin();
-            for k in 0..7 {
-                let r = full.height() * (0.14 + 0.05 * k as f32);
-                let col = if k % 2 == 0 { PINK } else { ORANGE };
-                p.circle_filled(c, r, alpha(col, ((5.0 * br * focus) as u8).max(1)));
-            }
-            // a slow sheen that crosses the art every twelve seconds
-            let ph = (t % 12.0) / 12.0;
-            if ph < 0.2 {
-                let u = ph / 0.2;
-                let x = (-0.25 + 1.5 * u) * full.width();
-                for (w, al) in [(170.0f32, 8.0f32), (100.0, 12.0), (40.0, 20.0)] {
-                    let mut m = Mesh::default();
-                    let col = Color32::from_white_alpha((al * focus) as u8);
-                    for pt in [pos2(x, full.top()), pos2(x + w, full.top()), pos2(x + w - 260.0, full.bottom()), pos2(x - 260.0, full.bottom())] {
-                        m.colored_vertex(pt, col);
-                    }
-                    m.add_triangle(0, 1, 2);
-                    m.add_triangle(0, 2, 3);
-                    p.with_clip_rect(full).add(Shape::mesh(m));
-                }
-            }
-        }
     }
     // readability: a side wash on content pages, a rising floor under the Play dock, a top veil for the bar
     let f = focus;
@@ -420,11 +394,11 @@ pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bo
                 (Color32::from_gray(66), Color32::from_gray(80))
             };
             if enabled {
-                for k in 1..6 {
+                for k in 1..4 {
                     p.rect_filled(
-                        r.expand(k as f32 * (3.0 + 3.0 * hov)),
+                        r.expand(k as f32 * (2.5 + 2.5 * hov)),
                         CornerRadius::same((((r.height() / 2.0) + k as f32 * 3.0).min(255.0)) as u8),
-                        alpha(PINK, ((16.0 + 20.0 * hov) as u8) / k as u8),
+                        alpha(PINK, ((10.0 + 16.0 * hov) as u8) / k as u8),
                     );
                 }
             }
@@ -432,12 +406,6 @@ pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bo
             p.circle_filled(pos2(r.left() + rad_f, r.center().y), rad_f, c0);
             p.circle_filled(pos2(r.right() - rad_f, r.center().y), rad_f, c1);
             hgradient(p, Rect::from_min_max(pos2(r.left() + rad_f, r.top()), pos2(r.right() - rad_f, r.bottom())), c0, c1);
-            // soft top highlight
-            p.rect_filled(
-                Rect::from_min_size(r.left_top() + vec2(rad_f, 2.0), vec2(r.width() - rad_f * 2.0, r.height() * 0.38)),
-                CornerRadius::same(10),
-                Color32::from_white_alpha(if enabled { 26 } else { 8 }),
-            );
         }
         Kind::Ghost => {
             p.rect_filled(r, rad, Color32::from_white_alpha((14.0 + 30.0 * hov) as u8));

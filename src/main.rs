@@ -5,6 +5,7 @@ mod net;
 mod sys;
 mod discover;
 mod extras;
+mod settings;
 mod guide;
 mod intro;
 mod play;
@@ -208,6 +209,9 @@ struct App {
     guide: Option<usize>,
     tour: Option<tour::Tour>,
     stat_t: f32,
+    set_sec: usize,
+    set_t0: f32,
+    disc_v: u8,
     was_running: bool,
     run_t0: f32,
     run_wall: std::time::SystemTime,
@@ -426,6 +430,9 @@ impl App {
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
             tour: None,
             stat_t: 0.0,
+            set_sec: 0,
+            set_t0: -10.0,
+            disc_v: 0,
             was_running: false,
             run_t0: 0.0,
             run_wall: std::time::SystemTime::now(),
@@ -1218,168 +1225,6 @@ impl App {
             }
         }
     }
-
-    fn page_settings(&mut self, ui: &mut Ui) {
-        strong(ui, "Settings", 30.0);
-        ui.add_space(14.0);
-        let mut changed = false;
-        let mut check = false;
-        let mut skip_changed = false;
-        let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
-        if let Some(off) = std::env::var("GTA6_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
-            area = area.vertical_scroll_offset(off);
-        }
-        area.show(ui, |ui| {
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "Game folder", 18.0);
-            label(ui, "The folder that holds the game's .exe. Used as the working folder for VIctory NVIDIA.", 13.0, MUTED);
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut self.cfg.game_dir).desired_width(520.0).font(FontId::proportional(14.0)));
-                if r.changed() {
-                    changed = true;
-                }
-                if button(ui, "Browse", vec2(110.0, 34.0), Kind::Ghost, true).clicked() {
-                    if let Some(p) = rfd::FileDialog::new().set_directory(&self.cfg.game_dir).pick_folder() {
-                        self.cfg.game_dir = p.to_string_lossy().to_string();
-                        changed = true;
-                    }
-                }
-            });
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if self.game.dir_ok { chip(ui, "Folder found", GOOD) } else { chip(ui, "Folder not found", BAD) }
-                if let Some(e) = &self.game.exe {
-                    chip(ui, e, GOOD);
-                }
-            });
-        });
-        ui.add_space(14.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "Background pictures", 18.0);
-            label(ui, "Your game folder's own splash image is the backdrop by default. To use your own instead, drop screenshots (jpg, png, webp) into the folder below. They fade through slowly.", 13.0, MUTED);
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if button(ui, "Open pictures folder", vec2(200.0, 36.0), Kind::Ghost, true).clicked() {
-                    let dirs = background_dirs();
-                    let dir = dirs.iter().find(|d| d.is_dir()).cloned().unwrap_or_else(|| dirs[2].clone());
-                    let _ = std::fs::create_dir_all(&dir);
-                    open_path(&dir);
-                }
-                if button(ui, "Open data folder", vec2(170.0, 36.0), Kind::Ghost, true).clicked() {
-                    let _ = std::fs::create_dir_all(cfg::data_dir());
-                    open_path(&cfg::data_dir());
-                }
-            });
-            label(ui, "Restart the launcher after adding pictures.", 12.0, MUTED);
-        });
-        ui.add_space(14.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "How downloads are handled", 18.0);
-            ui.add_space(4.0);
-            for line in [
-                "Release downloads come only from the GitHub projects listed on the Builds page.",
-                "A file is deleted if its SHA-256 differs from the one the publisher gives.",
-                "Building from source runs the project's own build commands, so it asks first.",
-                "Discover only reads public tracker data from portwatch-vi.xyz and downloads nothing.",
-                "The builds are unsigned, so Windows SmartScreen may warn on first start.",
-            ] {
-                label(ui, &format!("•  {line}"), 13.0, MUTED);
-            }
-        });
-        ui.add_space(14.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "Start animation", 18.0);
-            ui.add_space(4.0);
-            if ui.checkbox(&mut self.cfg.skip_intro, "Skip the start animation").changed() {
-                skip_changed = true;
-            }
-            label(ui, "You can also click or press Esc while it plays. Takes effect on the next start.", 12.0, MUTED);
-        });
-        ui.add_space(14.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "Startup", 18.0);
-            ui.add_space(4.0);
-            if ui.checkbox(&mut self.cfg.autostart, "Start the launcher with Windows").changed() {
-                let on = self.cfg.autostart;
-                match extras::set_autostart(on) {
-                    Ok(_) => self.cfg.save(),
-                    Err(e) => {
-                        self.cfg.autostart = !on;
-                        self.toast(format!("Could not change it: {e}"));
-                    }
-                }
-            }
-            label(ui, "Adds or removes one entry in your own Windows startup list. Nothing else changes.", 12.0, MUTED);
-        });
-        ui.add_space(14.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "Guided tour", 18.0);
-            ui.add_space(4.0);
-            label(ui, "A mouse pointer walks you through every page and shows what each part does.", 12.0, MUTED);
-            ui.add_space(6.0);
-            if button(ui, "Replay the tour", vec2(180.0, 36.0), Kind::Ghost, true).clicked() {
-                self.start_tour(ui.input(|i| i.time) as f32);
-            }
-        });
-        ui.add_space(14.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "Build updates", 18.0);
-            ui.add_space(4.0);
-            if ui.checkbox(&mut self.cfg.auto_update_builds, "Update installed builds automatically").changed() {
-                skip_changed = true;
-            }
-            label(ui, "When a newer release of an installed build is published, the launcher installs it on start (checksum verified). Builds made from source are never rebuilt without asking.", 12.0, MUTED);
-        });
-        ui.add_space(14.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            strong(ui, "About", 18.0);
-            ui.add_space(4.0);
-            label(ui, &format!("GTA VI Launcher {}  ·  unofficial community tool", env!("CARGO_PKG_VERSION")), 13.0, TEXT);
-            label(ui, "Not affiliated with or endorsed by Rockstar Games, Take-Two, Microsoft, NVIDIA, AMD or the authors of the projects it downloads. It contains no game files. You need your own legally obtained copy.", 12.5, MUTED);
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if button(ui, "Check for updates", vec2(180.0, 36.0), Kind::Ghost, true).clicked() {
-                    check = true;
-                }
-                if button(ui, "Project page", vec2(150.0, 36.0), Kind::Ghost, true).clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/{}", net::UPDATE_OWNER, net::UPDATE_REPO)));
-                }
-            });
-        });
-        });
-        if skip_changed {
-            self.cfg.save();
-        }
-        if check {
-            let tx = self.tx.clone();
-            self.toast("Checking for updates");
-            std::thread::spawn(move || match net::check_update() {
-                Ok(Some(u)) => {
-                    let _ = tx.send(Msg::Update(Some(u)));
-                }
-                Ok(None) => {
-                    let _ = tx.send(Msg::Toast("You are on the latest version".into()));
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::Toast(format!("Update check failed: {e}")));
-                }
-            });
-        }
-        if changed {
-            load_game_art(self.tx.clone(), self.cfg.game_dir.clone());
-            self.game = check_game(&self.cfg.game_dir);
-            self.cfg.save();
-        }
-    }
 }
 
 impl eframe::App for App {
@@ -1421,7 +1266,7 @@ impl eframe::App for App {
                 Page::Discover => self.page_discover(ui, t),
                 Page::Builds => self.page_builds(ui, t),
                 Page::Bench => self.page_bench(ui, t),
-                Page::Settings => self.page_settings(ui),
+                Page::Settings => self.page_settings(ui, t),
             }
         });
 

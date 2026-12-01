@@ -9,6 +9,8 @@ A desktop launcher, build manager and live performance monitor for community GTA
 - **Play**: choose a build, launch it, and see GPU, VRAM, CPU and memory use at a glance. The backdrop is read from `xbs_splash.png` in your own game folder at runtime and is never copied.
 - **Guided tour**: on first launch the app asks whether you want a tour; an animated mouse pointer then shows where everything is. Replay it any time from Settings. Only Home shows the game art, other pages use the dark themed backdrop.
 - **Extras**: a compatibility chip per build, a crash detector that reads the build's logs, roll back and remove old versions, per-build launch arguments, benchmark history, a running pill on Home, keyboard shortcuts (1-6 for pages, Enter to launch) and an optional start with Windows. Live stats glide smoothly instead of jumping once a second.
+- **Discover filters**: choose NVIDIA, AMD or All, and add the top 10 tracker builds in one click.
+- **Settings**: a section rail with modules and switches (game, builds, launcher, privacy, about).
 - **Builds**: lists the releases of third-party projects (two built in, any tracker build you add) straight from GitHub and installs the one you pick.
   - [Foxhound](https://github.com/readmet3xt-lab/foxhound)
   - [VIctory NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)

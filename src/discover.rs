@@ -140,7 +140,7 @@ pub fn rank_n(t: &Tracker, vendor: Option<&str>, limit: usize) -> Vec<(f32, Pick
         .iter()
         .filter(|p| match vendor {
             None => true,
-            Some(v) => p.gpus.is_empty() || p.gpus.iter().any(|g| g.eq_ignore_ascii_case(v)),
+            Some(v) => p.gpus.iter().any(|g| g.eq_ignore_ascii_case(v)),
         })
         .map(|p| {
             let mut score = 0.40 * (p.fps / 60.0).min(1.0) + 0.20 * p.render + 0.15 * p.stability + 0.10 * p.story;
@@ -165,17 +165,33 @@ pub fn rank_n(t: &Tracker, vendor: Option<&str>, limit: usize) -> Vec<(f32, Pick
 impl App {
     pub fn page_discover(&mut self, ui: &mut Ui, t: f32) {
         let gpu_name = self.sys.as_ref().and_then(|s| s.gpus.first().map(|g| g.name.clone()));
-        let vendor = gpu_name.as_deref().and_then(vendor_of);
+        let own = gpu_name.as_deref().and_then(vendor_of);
+        if self.disc_v == 0 {
+            self.disc_v = match own {
+                Some("AMD") => 2,
+                Some("NVIDIA") => 1,
+                None if gpu_name.is_some() => 3,
+                _ => 0,
+            };
+        }
+        let vendor: Option<&str> = match self.disc_v {
+            1 => Some("NVIDIA"),
+            2 => Some("AMD"),
+            3 => None,
+            _ => own,
+        };
+        let mut add_top = false;
         let mut refresh = false;
         let mut goto: Option<Page> = None;
         let mut add: Option<Pick> = None;
+        let mut add_many: Vec<Pick> = Vec::new();
 
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 strong(ui, "Discover", 30.0);
                 match (&gpu_name, vendor) {
-                    (Some(n), Some(v)) => label(ui, &format!("The best community builds for your {v} card, {n}"), 14.0, MUTED),
-                    (Some(n), None) => label(ui, &format!("Your GPU ({n}) was not recognised, so every vendor is shown"), 14.0, MUTED),
+                    (Some(n), Some(v)) => label(ui, &format!("Builds made for {v} cards, ranked for your {n}"), 14.0, MUTED),
+                    (Some(_), None) => label(ui, "Every vendor, ranked by match score", 14.0, MUTED),
                     _ => label(ui, "Reading your GPU...", 14.0, MUTED),
                 }
             });
@@ -184,6 +200,19 @@ impl App {
                     refresh = true;
                 }
             });
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for (k, name) in [(1u8, "NVIDIA"), (2, "AMD"), (3, "All")] {
+                let sel = self.disc_v == k;
+                if button(ui, name, vec2(92.0, 32.0), if sel { Kind::Primary } else { Kind::Ghost }, true).clicked() {
+                    self.disc_v = k;
+                }
+            }
+            ui.add_space(10.0);
+            if button(ui, "Add the top 10", vec2(150.0, 32.0), Kind::Ghost, self.tracker.as_ref().map(|t| t.is_ok()).unwrap_or(false)).clicked() {
+                add_top = true;
+            }
         });
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
@@ -203,7 +232,11 @@ impl App {
                 label(ui, "Press Refresh to try again.", 12.5, MUTED);
             }
             Some(Ok(tr)) => {
-                let picks = rank(tr, vendor);
+                let picks = rank_n(tr, vendor, 80);
+                let top: Vec<Pick> = picks.iter().take(10).map(|(_, p)| p.clone()).collect();
+                if add_top {
+                    add_many = top;
+                }
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     if picks.is_empty() {
                         label(ui, "No active public project matches your GPU right now.", 14.0, MUTED);
@@ -281,6 +314,17 @@ impl App {
             }
         }
 
+        if !add_many.is_empty() {
+            let mut n = 0;
+            for p in &add_many {
+                if repos::index_of_repo(&p.repo).is_none() {
+                    let (o, r) = p.repo.split_once('/').unwrap_or(("", ""));
+                    self.add_repo(o, r, &p.name, &p.summary);
+                    n += 1;
+                }
+            }
+            self.toast(if n == 0 { "The top 10 are already in your launcher".to_string() } else { format!("{n} builds added to Builds") });
+        }
         if refresh {
             self.tracker = None;
             self.tracker_loading = true;
