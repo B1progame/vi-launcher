@@ -1,31 +1,41 @@
+<div align="center">
+
+<img src="assets/logo_installer.png" width="132" alt="GTA VI Launcher logo" />
+
 # GTA VI Launcher
 
-A desktop launcher, build manager and live performance monitor for community GTA VI compatibility layers on Windows. Written in Rust (egui).
+**One window for community GTA VI compatibility builds: find them, install them, watch them run.**
+
+[![Latest release](https://img.shields.io/github/v/release/B1progame/vi-launcher?style=for-the-badge&color=ff3d8b)](https://github.com/B1progame/vi-launcher/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/B1progame/vi-launcher/total?style=for-the-badge&color=ff8a3d)](https://github.com/B1progame/vi-launcher/releases)
+![Rust](https://img.shields.io/badge/made%20with-Rust-7c5cff?style=for-the-badge)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-4aa3ff?style=for-the-badge)
+
+[**Download**](https://github.com/B1progame/vi-launcher/releases/latest) · [Features](#features) · [Safety](#safety-first) · [Build it yourself](#build-from-source)
+
+</div>
 
 > **Unofficial community tool.** Not affiliated with, endorsed by or sponsored by Rockstar Games, Take-Two Interactive, Microsoft, Xbox, NVIDIA, AMD, or the authors of the projects it downloads. It contains **no game files, code or assets of any game**. You need your own legally obtained copy of the game. All trademarks and product names belong to their respective owners. Use at your own risk.
 
-## What it does
+---
 
-- **Play**: choose a build, launch it, and see GPU, VRAM, CPU and memory use at a glance. The backdrop is read from `xbs_splash.png` in your own game folder at runtime and is never copied.
-- **Guided tour**: on first launch the app asks whether you want a tour; an animated mouse pointer then shows where everything is. Replay it any time from Settings. Only Home shows the game art, other pages use the dark themed backdrop.
-- **Extras**: a compatibility chip per build, a crash detector that reads the build's logs, roll back and remove old versions, per-build launch arguments, benchmark history, a running pill on Home, keyboard shortcuts (1-6 for pages, Enter to launch) and an optional start with Windows. Live stats glide smoothly instead of jumping once a second.
-- **Discover filters**: choose NVIDIA, AMD or All, and add the top 10 tracker builds in one click.
-- **Settings**: a section rail with modules and switches (game, builds, launcher, privacy, about).
-- **PortWatch watcher**: checks the tracker every 20 minutes, flags new projects, and marks builds that were taken down (install and build are disabled for them). It never installs anything by itself.
-- **Builds**: lists the releases of third-party projects (two built in, any tracker build you add) straight from GitHub and installs the one you pick.
-  - [Foxhound](https://github.com/readmet3xt-lab/foxhound)
-  - [VIctory NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)
-  - Each download is checked against the SHA-256 the publisher gives. A mismatch deletes the file. If no hash is published you are told. Nothing is started until you press Launch.
-  - Optional desktop shortcuts with each project's logo.
-- **Build the newest version**: next to each project's releases, a button clones the latest commit and compiles it on your PC with the project's own documented build command (needs Git, Rust and the Visual Studio C++ build tools). It asks for confirmation first, shows live progress and can be cancelled.
-- **Builds, best first**: the Builds page opens with the two best matches for your GPU (match score, fps, Verified badge) and lists every other build for your PC, which you can use or add. The home screen stays free: just the title, your live numbers and the Launch button.
-- **Guided setup**: after a first install the launcher opens a short "what to do next" guide for that build (game folder, where files go, DLSS files, what to expect on first start). It stays available as "Next steps".
-- **Any tracker build**: projects found in Discover can be added with one click, then installed from a release or built from source.
-- **Discover**: reads the community tracker at [portwatch-vi.xyz](https://portwatch-vi.xyz), drops removed or archived projects, keeps the ones made for your GPU vendor and ranks them by reported fps, rendering, stability and verification. The figures are community reports that this launcher does not check.
-- **Live stats**: GPU load, VRAM, temperature, power and clocks (through `nvidia-smi`), CPU per thread, memory, and the CPU and memory use of a running build. Sampled once a second on your machine, nothing is sent anywhere.
-- **Benchmark**: short CPU, memory and disk tests plus a system report, with an export that bundles the logs both projects ask for in bug reports.
-- **Build updates**: when a newer release (or a newer commit, for a build you made from source) exists for an installed build, the start screen, top bar and Builds page say so and update it in one click. An opt-in setting installs newer releases automatically; source builds are never rebuilt without asking.
-- **Self-update**: checks this repository's latest release and updates itself after verifying the SHA-256.
+## Features
+
+| | |
+| --- | --- |
+| **Play** | Pick a build, press Launch. GPU, VRAM, CPU and memory run live along the bottom. The backdrop is read from your own game folder at runtime and never copied. |
+| **Builds** | Releases of third-party projects (Foxhound and VIctory NVIDIA built in, any tracker build you add) straight from GitHub. Each download is checked against the publisher's SHA-256, and a mismatch deletes the file. |
+| **Build the newest** | Compile the latest commit on your PC with the project's own documented command. It asks first, shows live progress and can be cancelled. |
+| **Discover** | Reads the [PortWatch VI](https://portwatch-vi.xyz) tracker, filters by NVIDIA, AMD or All, ranks by reported fps, rendering, stability and verification, and adds builds with one click. |
+| **PortWatch watcher** | Re-checks the tracker every 20 minutes, flags new projects, and marks builds that were taken down. Install and build are disabled for those. It never installs anything by itself. |
+| **Live stats** | GPU load, VRAM, temperature, power and clocks, per-thread CPU, memory, and the CPU and memory of a running build. Everything glides instead of jumping. |
+| **Benchmark** | Short CPU, memory and disk tests, a history chart, and a bug-report zip with the logs the projects ask for. |
+| **Crash detector** | If a build stops early, it reads the logs and tells you the likely cause (driver reset, out of memory, missing DLSS or DLL files). |
+| **Housekeeping** | Compatibility chip per build, launch arguments per build, roll back, remove old versions, optional start with Windows. |
+| **Guided tour** | A mouse pointer walks you through every page on first launch. Replay it from Settings. |
+| **Self-update** | Checks this repository's releases and updates itself after verifying the SHA-256. |
+
+Shortcuts: `1`–`6` switch pages, `Enter` launches from Play, `Esc` skips the intro or closes the tour.
 
 ## Install
 
@@ -38,6 +48,17 @@ Download from the [latest release](https://github.com/B1progame/vi-launcher/rele
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
 The executables are not code-signed, so Windows SmartScreen may warn on first start ("More info", then "Run anyway"). You can verify the files against `SHA256SUMS.txt` or build them yourself.
+
+## Safety first
+
+- **Nothing runs by itself.** Downloads are never started automatically, and the tracker watcher only tells you what it found.
+- **Checked downloads.** SHA-256 is verified before use. If a publisher gives no hash, you are told.
+- **Asked before building.** Building from source runs the project's own commands, so a consent dialog comes first.
+- **Taken-down projects are marked.** If a project was removed after a copyright notice, its card says so and install is disabled.
+- **Limited network use.** Only the GitHub API and release downloads of projects on the Builds page, the PortWatch tracker, and this repository's updates.
+- **Local data.** Settings and builds live in `%LOCALAPPDATA%\GTA6-Launcher`. A file is copied into your game folder only if you press the explicit button for it.
+
+The tracker itself warns that many copycat "GTA VI PC installers" ship malware. Only use projects whose source you can read.
 
 ## Build from source
 
@@ -57,13 +78,7 @@ Releases are produced by GitHub Actions: bump `version` in `Cargo.toml`, then pu
 
 ## The start animation
 
-The intro is a [HyperFrames](https://hyperframes.heygen.com) project in `intro-video/` (HTML, SVG and GSAP). Its frames are captured at 30 fps, packed as JPEGs into `assets/intro_frames.zip` and embedded in the executable, which plays them back while the real startup work finishes. To change it, edit `intro-video/index.html`, capture the frames again and rebuild the archive.
-
-## Privacy and safety
-
-- Network access is limited to the GitHub API and release downloads of the projects listed on the Builds page (built in or added by you) and of this repository's updates.
-- Your settings and downloaded builds live in `%LOCALAPPDATA%\GTA6-Launcher`.
-- The launcher only copies a file into your game folder if you press the explicit button for it on the Builds page.
+The intro is a [HyperFrames](https://hyperframes.heygen.com) project in `intro-video/` (HTML, SVG and GSAP). Its frames are captured at 30 fps, packed as WebP into `assets/intro_frames.zip` and embedded in the executable. To change it, edit `intro-video/index.template.html`, run `intro-video/tools/build.py`, capture the frames again and rebuild the archive.
 
 ## Background pictures
 

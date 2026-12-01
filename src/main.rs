@@ -209,6 +209,7 @@ struct App {
     guide: Option<usize>,
     tour: Option<tour::Tour>,
     stat_t: f32,
+    was_min: bool,
     new_ids: Vec<String>,
     checking: bool,
     set_sec: usize,
@@ -436,6 +437,7 @@ impl App {
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
             tour: None,
             stat_t: 0.0,
+            was_min: false,
             new_ids: Vec::new(),
             checking: false,
             set_sec: 0,
@@ -890,7 +892,13 @@ impl App {
             self.builds_recommended(ui);
             strong(ui, "Your builds", 20.0);
             ui.add_space(8.0);
-            for i in 0..repos::len() {
+            let mut order: Vec<usize> = (0..repos::len()).collect();
+            order.sort_by_key(|k| {
+                let r = repos::get(*k);
+                let key = format!("{}/{}", r.owner, r.repo).to_lowercase();
+                matches!(&self.tracker, Some(Ok(tr)) if tr.taken.iter().any(|(x, _)| *x == key))
+            });
+            for i in order {
                 let repo = repos::get(i);
                 let taken: Option<String> = match &self.tracker {
                     Some(Ok(tr)) => tr.taken.iter().find(|(r, _)| *r == format!("{}/{}", repo.owner, repo.repo).to_lowercase()).map(|(_, n)| n.clone()),
@@ -898,7 +906,11 @@ impl App {
                 };
                 let blocked = taken.is_some() || self.builds[i].error.as_deref().map(|e| e.contains("blocked this project")).unwrap_or(false);
                 let b = &mut self.builds[i];
+                let dimmed = blocked;
                 glass().show(ui, |ui| {
+                    if dimmed {
+                        ui.multiply_opacity(0.55);
+                    }
                     ui.set_width(ui.available_width() - 4.0);
                     let row_w = ui.available_width();
                     ui.horizontal(|ui| {
@@ -1289,7 +1301,7 @@ impl eframe::App for App {
         self.pump(&ctx);
         self.track_run(t);
         stats::set_phase((t - self.stat_t).clamp(0.0, 1.0));
-        if t - self.game_checked > 2.0 {
+        if t - self.game_checked > if self.was_running { 30.0 } else { 3.0 } {
             self.game = check_game(&self.cfg.game_dir);
             self.game_checked = t;
         }
@@ -1386,7 +1398,20 @@ impl eframe::App for App {
         self.tour_ui(&ctx, t);
         self.intro(ui, full, t);
 
-        ctx.request_repaint();
+        // while a game runs or the window is in the background, draw about 12 times a second so the
+        // launcher never competes with the game for the CPU and GPU
+        let focused = ctx.input(|i| i.focused);
+        // coming back from the taskbar: an undecorated window is restored but not always activated
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        if self.was_min && !minimized {
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+        self.was_min = minimized;
+        if self.intro_done && (self.was_running || !focused) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(if self.was_running { 80 } else { 120 }));
+        } else {
+            ctx.request_repaint();
+        }
     }
 
     fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {

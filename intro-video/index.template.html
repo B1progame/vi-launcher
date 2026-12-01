@@ -403,7 +403,7 @@
 
       // ---------- the stamp: flash, flare, your logo punches in, shockwave, burst of sparks, camera shake
       const shine = $("rect", { x: bx0 - 300, y: by0 - 20, width: 120, height: by1 - by0 + 40, fill: "url(#shineg)", transform: "skewX(-16)" }, mosaic);
-      tl.to("#flash", { opacity: 0.55, duration: 0.05 }, T.stamp).to("#flash", { opacity: 0, duration: 0.3, ease: "power2.out" }, T.stamp + 0.05);
+      tl.to("#flash", { opacity: 0.28, duration: 0.05 }, T.stamp).to("#flash", { opacity: 0, duration: 0.22, ease: "power2.out" }, T.stamp + 0.05);
       tl.fromTo(shine, { attr: { x: bx0 - 300 } }, { attr: { x: bx1 + 200 }, duration: 0.9, ease: "power1.inOut" }, T.stamp + 0.05);
       tl.fromTo("#logo", { opacity: 0, scale: 1.7 }, { opacity: 1, scale: 1, duration: 0.8, ease: "back.out(1.5)" }, T.stamp);
       tl.fromTo("#logoglow", { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 1.0, ease: "power2.out" }, T.stamp);
