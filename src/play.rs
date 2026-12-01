@@ -80,18 +80,6 @@ impl App {
         rows
     }
 
-    /// The two builds shown on the start screen: the best matches, always including the one Launch would start.
-    fn start_rows(&self, all: &[Row]) -> Vec<Row> {
-        let mut rows: Vec<Row> = all.iter().take(2).cloned().collect();
-        if let Some((ai, _)) = self.active() {
-            if !rows.iter().any(|r| r.idx == Some(ai)) {
-                let row = all.iter().find(|r| r.idx == Some(ai)).cloned().unwrap_or_else(|| row_from_repo(ai));
-                if rows.len() >= 2 { rows[1] = row } else { rows.push(row) }
-            }
-        }
-        rows
-    }
-
     fn build_row(&self, ui: &mut Ui, key: usize, row: &Row, active: bool) -> egui::Response {
         let (rect0, resp) = ui.allocate_exact_size(vec2(330.0, 66.0), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(Id::new(("brow", key)), resp.hovered(), 0.14);
@@ -138,6 +126,87 @@ impl App {
             }
         }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+
+    /// "Best for your PC": the two best tracker matches on top, every other build one click away.
+    /// Lives at the top of the Builds page.
+    pub fn builds_recommended(&mut self, ui: &mut Ui) {
+        let all = self.all_rows();
+        if all.is_empty() {
+            return;
+        }
+        let active = self.active();
+        let mut set_active: Option<usize> = None;
+        let mut add: Option<Row> = None;
+        strong(ui, "Best for your PC", 20.0);
+        label(ui, "The builds that match your GPU best, from the community tracker. Click one to use it, or the + to add it to the list below.", 12.5, MUTED);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for (n, row) in all.iter().take(2).enumerate() {
+                let is_active = row.idx.is_some() && active.as_ref().map(|a| a.0) == row.idx;
+                if self.build_row(ui, n, row, is_active).clicked() {
+                    match row.idx {
+                        Some(i) if self.active_exists(i) => set_active = Some(i),
+                        Some(_) => {}
+                        None => add = Some(row.clone()),
+                    }
+                }
+            }
+        });
+        if all.len() > 2 {
+            ui.add_space(8.0);
+            let lbl = format!("{} all builds ({})", if self.more_open { "Hide" } else { "Show" }, all.len() - 2);
+            if button(ui, &lbl, vec2(190.0, 32.0), Kind::Ghost, true).clicked() {
+                self.more_open = !self.more_open;
+            }
+            if self.more_open {
+                ui.add_space(8.0);
+                for row in all.iter().skip(2) {
+                    ui.horizontal(|ui| {
+                        let (lr, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+                        match row.idx {
+                            Some(i) => self.repo_logo(ui, i, lr, 9),
+                            None => generic_logo(ui, &row.title, lr, 9),
+                        }
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                strong(ui, &row.title, 14.5);
+                                if row.verified {
+                                    chip(ui, "Verified", GOOD);
+                                }
+                            });
+                            label(ui, &row.sub, 12.0, row.sub_col);
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (txt, kind) = match row.idx {
+                                Some(i) if self.active_exists(i) => ("Use", Kind::Primary),
+                                Some(_) => ("Added", Kind::Ghost),
+                                None => ("Add", Kind::Ghost),
+                            };
+                            if button(ui, txt, vec2(76.0, 30.0), kind, row.idx.is_none() || txt == "Use").clicked() {
+                                match row.idx {
+                                    Some(i) if self.active_exists(i) => set_active = Some(i),
+                                    None => add = Some(row.clone()),
+                                    _ => {}
+                                }
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            }
+        }
+        if let Some(i) = set_active {
+            self.cfg.active_repo = repos::get(i).id.clone();
+            self.cfg.save();
+            self.toast(format!("{} is now the build Launch starts", repos::get(i).title));
+        }
+        if let Some(row) = add {
+            self.add_repo(&row.owner, &row.repo, &row.title, &row.tagline);
+            self.toast(format!("{} added. Install it from its card below.", row.title));
+        }
+        ui.add_space(18.0);
     }
 
     pub fn active_exists(&self, i: usize) -> bool {
@@ -194,104 +263,66 @@ impl App {
         }
         p.text(pos2(c.left() + 2.0, db - 22.0), Align2::LEFT_TOP, "Choose a build, launch it, watch it run.", FontId::proportional(14.5), alpha(Color32::from_gray(200), (255.0 * rv(1.25)) as u8));
 
-        // the two best builds for this PC, and a panel with all of them
+        // the middle of the dock: a short checklist until a build is installed, then just the active build
         let bx = c.left() + 440.0;
-        let rows_k = rv(1.0);
-        let all = self.all_rows();
-        p.text(pos2(bx, db - 162.0), Align2::LEFT_TOP, "BEST FOR YOUR PC", bold(10.0), alpha(Color32::from_gray(190), (255.0 * rows_k) as u8));
-        let more_label = format!("More builds ({})", all.len().saturating_sub(2));
-        let more = ui
-            .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(bx + 330.0 - 126.0, db - 168.0), vec2(126.0, 24.0))), |ui| {
-                ui.multiply_opacity(rows_k);
-                button(ui, &more_label, vec2(126.0, 24.0), Kind::Ghost, all.len() > 2).clicked()
-            })
-            .inner;
-        if more {
-            self.more_open = !self.more_open;
-        }
-        let rows = self.start_rows(&all);
-        for (n, row) in rows.iter().enumerate() {
-            let y = db - 142.0 + n as f32 * 76.0 + (1.0 - rows_k) * 14.0;
-            let is_active = row.idx.is_some() && active.as_ref().map(|a| a.0) == row.idx;
-            let clicked = ui
-                .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(bx, y), vec2(330.0, 66.0))), |ui| {
-                    ui.multiply_opacity(rows_k);
-                    self.build_row(ui, n, row, is_active).clicked()
-                })
-                .inner;
-            if clicked {
-                match row.idx {
-                    Some(i) if self.active_exists(i) => set_active = Some(i),
-                    Some(_) => goto = Some(Page::Builds),
-                    None => add = Some(row.clone()),
+        let mid_k = rv(1.0);
+        let mut open_guide: Option<usize> = None;
+        match &active {
+            None => {
+                p.text(pos2(bx, db - 162.0), Align2::LEFT_TOP, "GET STARTED", bold(10.0), alpha(Color32::from_gray(190), (255.0 * mid_k) as u8));
+                let card = Rect::from_min_size(pos2(bx, db - 142.0 + (1.0 - mid_k) * 14.0), vec2(330.0, 142.0));
+                p.rect_filled(card, CornerRadius::same(15), Color32::from_rgba_unmultiplied(14, 10, 30, (205.0 * mid_k) as u8));
+                p.line_segment([card.left_top() + vec2(16.0, 1.0), card.right_top() + vec2(-16.0, 1.0)], Stroke::new(1.0, Color32::from_white_alpha((36.0 * mid_k) as u8)));
+                p.rect_stroke(card, CornerRadius::same(15), Stroke::new(1.0, Color32::from_white_alpha((32.0 * mid_k) as u8)), egui::StrokeKind::Inside);
+                let steps: [(&str, &str, bool, Option<Page>); 3] = [
+                    ("Game folder", if self.game.dir_ok { "Found, ready to go" } else { "Not found. Set it in Settings" }, self.game.dir_ok, if self.game.dir_ok { None } else { Some(Page::Settings) }),
+                    ("Install a build", "Pick one on the Builds page", false, Some(Page::Builds)),
+                    ("Launch", "A short guide follows the install", false, None),
+                ];
+                for (n, (title, sub, done, target)) in steps.iter().enumerate() {
+                    let r = Rect::from_min_size(card.left_top() + vec2(8.0, 8.0 + n as f32 * 42.0), vec2(314.0, 40.0));
+                    let resp = ui.interact(r, Id::new(("gs", n)), if target.is_some() { Sense::click() } else { Sense::hover() });
+                    let hov = ui.ctx().animate_bool_with_time(Id::new(("gsh", n)), resp.hovered() && target.is_some(), 0.14);
+                    p.rect_filled(r, CornerRadius::same(10), Color32::from_white_alpha((12.0 * hov * mid_k) as u8));
+                    let cc = r.left_center() + vec2(20.0, 0.0);
+                    if *done {
+                        p.circle_filled(cc, 12.0, alpha(GOOD, (255.0 * mid_k) as u8));
+                        p.line_segment([cc + vec2(-5.0, 0.5), cc + vec2(-1.5, 4.0)], Stroke::new(2.2, alpha(Color32::from_rgb(8, 30, 20), (255.0 * mid_k) as u8)));
+                        p.line_segment([cc + vec2(-1.5, 4.0), cc + vec2(5.5, -4.0)], Stroke::new(2.2, alpha(Color32::from_rgb(8, 30, 20), (255.0 * mid_k) as u8)));
+                    } else {
+                        p.circle_stroke(cc, 12.0, Stroke::new(1.5, alpha(PINK, (255.0 * mid_k) as u8)));
+                        p.text(cc, Align2::CENTER_CENTER, (n + 1).to_string(), bold(12.0), alpha(TEXT, (255.0 * mid_k) as u8));
+                    }
+                    p.text(r.left_top() + vec2(44.0, 5.0), Align2::LEFT_TOP, *title, bold(14.0), alpha(TEXT, (255.0 * mid_k) as u8));
+                    p.text(r.left_top() + vec2(44.0, 23.0), Align2::LEFT_TOP, *sub, FontId::proportional(11.5), alpha(if *done { GOOD } else { MUTED }, (255.0 * mid_k) as u8));
+                    if resp.on_hover_cursor(if target.is_some() { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default }).clicked() {
+                        goto = *target;
+                    }
                 }
             }
-        }
-
-        // every build for this PC, best first
-        if self.more_open {
-            let ctx = ui.ctx().clone();
-            let mut close = false;
-            egui::Window::new("All builds")
-                .title_bar(false)
-                .collapsible(false)
-                .resizable(false)
-                .anchor(Align2::CENTER_CENTER, [0.0, 30.0])
-                .frame(glass().fill(Color32::from_rgb(18, 14, 36)))
-                .show(&ctx, |ui| {
-                    ui.set_width(560.0);
-                    ui.horizontal(|ui| {
-                        strong(ui, "All builds for your PC", 18.0);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if button(ui, "Close", vec2(80.0, 30.0), Kind::Ghost, true).clicked() {
-                                close = true;
-                            }
-                        });
-                    });
-                    label(ui, "Best match first. Pick one to use it, or add it to the launcher.", 12.5, MUTED);
-                    ui.add_space(8.0);
-                    egui::ScrollArea::vertical().max_height(380.0).auto_shrink([false, true]).show(ui, |ui| {
-                        for (n, row) in all.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                let (lr, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-                                match row.idx {
-                                    Some(i) => self.repo_logo(ui, i, lr, 10),
-                                    None => generic_logo(ui, &row.title, lr, 10),
-                                }
-                                ui.vertical(|ui| {
-                                    ui.horizontal(|ui| {
-                                        strong(ui, &row.title, 15.0);
-                                        if n < 2 {
-                                            chip(ui, "Top pick", PINK);
-                                        }
-                                        if row.verified {
-                                            chip(ui, "Verified", GOOD);
-                                        }
-                                    });
-                                    label(ui, &row.sub, 12.0, row.sub_col);
-                                });
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let (txt, kind) = match row.idx {
-                                        Some(i) if self.active_exists(i) => ("Use", Kind::Primary),
-                                        Some(_) => ("Open", Kind::Ghost),
-                                        None => ("Add", Kind::Ghost),
-                                    };
-                                    if button(ui, txt, vec2(76.0, 30.0), kind, true).clicked() {
-                                        match row.idx {
-                                            Some(i) if self.active_exists(i) => set_active = Some(i),
-                                            Some(_) => goto = Some(Page::Builds),
-                                            None => add = Some(row.clone()),
-                                        }
-                                        close = true;
-                                    }
-                                });
-                            });
-                            ui.add_space(6.0);
-                        }
-                    });
-                });
-            if close {
-                self.more_open = false;
+            Some((ai, tag)) => {
+                p.text(pos2(bx, db - 94.0), Align2::LEFT_TOP, "ACTIVE BUILD", bold(10.0), alpha(Color32::from_gray(190), (255.0 * mid_k) as u8));
+                let mut row = row_from_repo(*ai);
+                row.sub = format!("{tag} installed");
+                row.sub_col = GOOD;
+                let help = ui
+                    .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(bx + 330.0 - 118.0, db - 100.0), vec2(118.0, 24.0))), |ui| {
+                        ui.multiply_opacity(mid_k);
+                        button(ui, "Next steps", vec2(118.0, 24.0), Kind::Ghost, true).clicked()
+                    })
+                    .inner;
+                if help {
+                    open_guide = Some(*ai);
+                }
+                let clicked = ui
+                    .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(bx, db - 66.0 + (1.0 - mid_k) * 14.0), vec2(330.0, 66.0))), |ui| {
+                        ui.multiply_opacity(mid_k);
+                        self.build_row(ui, 0, &row, true).clicked()
+                    })
+                    .inner;
+                if clicked {
+                    goto = Some(Page::Builds);
+                }
             }
         }
 
@@ -302,7 +333,7 @@ impl App {
         let hint = match (&active, &upd) {
             (Some((i, _)), Some((_, n))) => format!("{}: update available ({n})", repos::get(*i).title),
             (Some((i, tag)), None) => format!("Starts {} {}", repos::get(*i).title, tag),
-            _ => "Pick a build on the left to get started".to_string(),
+            _ => "Install a build first. The checklist shows how".to_string(),
         };
         p.text(pos2(c.right(), db - 152.0), Align2::RIGHT_TOP, hint, FontId::proportional(12.5), alpha(Color32::from_gray(200), (255.0 * btn_k) as u8));
         let mut do_update: Option<usize> = None;
@@ -347,7 +378,7 @@ impl App {
             .inner;
         if launch {
             if active.is_none() {
-                goto = Some(Page::Discover);
+                goto = Some(Page::Builds);
             } else {
                 do_launch = true;
             }
@@ -419,6 +450,9 @@ impl App {
         if let Some(i) = do_update {
             self.update_build(i);
             self.toast("Updating the build");
+        }
+        if let Some(i) = open_guide {
+            self.guide = Some(i);
         }
         if let Some(row) = add {
             self.add_repo(&row.owner, &row.repo, &row.title, &row.tagline);

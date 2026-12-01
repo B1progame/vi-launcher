@@ -4,6 +4,7 @@ mod cfg;
 mod net;
 mod sys;
 mod discover;
+mod guide;
 mod intro;
 mod play;
 mod repos;
@@ -202,6 +203,7 @@ struct App {
     tracker_loading: bool,
     confirm_src: Option<usize>,
     more_open: bool,
+    guide: Option<usize>,
     intro_exit: Option<f32>,
     reveal_t0: f32,
     intro_done: bool,
@@ -409,6 +411,7 @@ impl App {
             tracker_loading: true,
             confirm_src: None,
             more_open: false,
+            guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
             intro_exit: None,
             reveal_t0: if skip_intro { -10.0 } else { 1.0e9 },
             intro_done: skip_intro,
@@ -466,6 +469,7 @@ impl App {
                     self.builds[i].progress = None;
                     match res {
                         Ok((verified, hash)) => {
+                            let first = !self.cfg.active_tag.contains_key(&repos::get(i).id);
                             self.builds[i].verify = Some((verified, hash));
                             self.cfg.active_tag.insert(repos::get(i).id.clone(), tag.clone());
                             if self.cfg.active_repo.is_empty() {
@@ -474,6 +478,9 @@ impl App {
                             self.cfg.save();
                             self.refresh_installed(i);
                             self.toast(format!("{} {} installed", repos::get(i).title.clone(), tag));
+                            if first {
+                                self.guide = Some(i);
+                            }
                         }
                         Err(e) => {
                             self.builds[i].error = Some(e.clone());
@@ -536,12 +543,16 @@ impl App {
                     self.builds[i].src = None;
                     match r {
                         Ok(tag) => {
+                            let first = !self.cfg.active_tag.contains_key(&repos::get(i).id);
                             self.cfg.active_tag.insert(repos::get(i).id.clone(), tag.clone());
                             self.cfg.active_repo = repos::get(i).id.clone();
                             self.cfg.save();
                             self.builds[i].error = None;
                             self.refresh_installed(i);
                             self.toast(format!("{} built from source ({tag})", repos::get(i).title.clone()));
+                            if first {
+                                self.guide = Some(i);
+                            }
                         }
                         Err(e) => {
                             self.builds[i].error = Some(e.clone());
@@ -786,8 +797,12 @@ impl App {
         let mut shortcut: Option<(usize, String)> = None;
         let mut src_ask: Option<usize> = None;
         let mut update_now: Option<usize> = None;
+        let mut guide_open: Option<usize> = None;
         let mut src_stop: Option<usize> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            self.builds_recommended(ui);
+            strong(ui, "Your builds", 20.0);
+            ui.add_space(8.0);
             for i in 0..repos::len() {
                 let repo = repos::get(i);
                 let b = &mut self.builds[i];
@@ -874,6 +889,9 @@ impl App {
                                 if installed && button(ui, "Open folder", vec2(130.0, 40.0), Kind::Ghost, true).clicked() {
                                     open_path(&net::build_dir(&repo.id, &rel.tag));
                                 }
+                                if installed && button(ui, "Next steps", vec2(130.0, 40.0), Kind::Ghost, true).clicked() {
+                                    guide_open = Some(i);
+                                }
                                 if installed && button(ui, "Desktop shortcut", vec2(160.0, 40.0), Kind::Ghost, true).clicked() {
                                     shortcut = Some((i, rel.tag.clone()));
                                 }
@@ -946,6 +964,9 @@ impl App {
         });
         if let Some(i) = update_now {
             self.update_build(i);
+        }
+        if let Some(i) = guide_open {
+            self.guide = Some(i);
         }
         if let Some(i) = src_ask {
             self.confirm_src = Some(i);
@@ -1340,6 +1361,7 @@ impl eframe::App for App {
             None => {}
         }
 
+        self.guide_window(&ctx);
         self.intro(ui, full, t);
 
         ctx.request_repaint();
