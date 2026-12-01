@@ -4,6 +4,7 @@ mod cfg;
 mod net;
 mod sys;
 mod discover;
+mod extras;
 mod guide;
 mod intro;
 mod play;
@@ -206,6 +207,13 @@ struct App {
     more_open: bool,
     guide: Option<usize>,
     tour: Option<tour::Tour>,
+    stat_t: f32,
+    was_running: bool,
+    run_t0: f32,
+    run_wall: std::time::SystemTime,
+    last_exit: Option<i32>,
+    crash_note: Option<(String, String, Option<PathBuf>)>,
+    pending_clean: Option<usize>,
     welcome: bool,
     welcomed: bool,
     intro_exit: Option<f32>,
@@ -417,6 +425,13 @@ impl App {
             more_open: false,
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
             tour: None,
+            stat_t: 0.0,
+            was_running: false,
+            run_t0: 0.0,
+            run_wall: std::time::SystemTime::now(),
+            last_exit: None,
+            crash_note: None,
+            pending_clean: None,
             welcome: false,
             welcomed: std::env::var("GTA6_PAGE").is_ok(),
             intro_exit: None,
@@ -504,6 +519,11 @@ impl App {
                     b.mem = b.mem.max(r.mem);
                     b.disk_w = b.disk_w.max(r.disk_w);
                     b.disk_r = b.disk_r.max(r.disk_r);
+                    self.cfg.bench_history.push(cfg::HistEntry { multi: r.multi, mem: r.mem, disk_w: r.disk_w });
+                    let hl = self.cfg.bench_history.len();
+                    if hl > 40 {
+                        self.cfg.bench_history.drain(0..hl - 40);
+                    }
                     self.cfg.save();
                     self.bench = Some(r);
                     self.toast("Benchmark finished");
@@ -516,6 +536,7 @@ impl App {
                 Msg::Splash(img) => self.bg.splash = Some(ctx.load_texture("splash", img, egui::TextureOptions::LINEAR)),
                 Msg::Cover(img) => self.logos.cover = ctx.load_texture("cover_game", img, egui::TextureOptions::LINEAR),
                 Msg::Stats(s) => {
+                    self.stat_t = self.now;
                     self.stats.push_back(s);
                     while self.stats.len() > 120 {
                         self.stats.pop_front();
@@ -590,7 +611,11 @@ impl App {
         if let Some(c) = self.child.as_mut() {
             match c.try_wait() {
                 Ok(None) => return true,
-                _ => self.child = None,
+                Ok(Some(st)) => {
+                    self.last_exit = st.code();
+                    self.child = None;
+                }
+                Err(_) => self.child = None,
             }
         }
         false
@@ -607,7 +632,8 @@ impl App {
             return;
         };
         let cwd = launch_cwd(&repo.id, &exe, &self.cfg.game_dir);
-        match Command::new(&exe).current_dir(cwd).spawn() {
+        let args = self.cfg.launch_args.get(&repo.id).cloned().unwrap_or_default();
+        match Command::new(&exe).args(args.split_whitespace()).current_dir(cwd).spawn() {
             Ok(c) => {
                 self.child = Some(c);
                 self.toast(format!("Started {} {}", repo.title, tag));
@@ -805,6 +831,9 @@ impl App {
         let mut src_ask: Option<usize> = None;
         let mut update_now: Option<usize> = None;
         let mut guide_open: Option<usize> = None;
+        let mut roll: Option<usize> = None;
+        let mut clean: Option<usize> = None;
+        let mut args_changed = false;
         let mut src_stop: Option<usize> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             self.builds_recommended(ui);
@@ -833,7 +862,15 @@ impl App {
                             }
                         });
                     });
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
+                    {
+                        let (cc, ct) = Self::compat_of(&self.sys, &repo.id);
+                        ui.horizontal(|ui| {
+                            chip(ui, &ct, cc);
+                            label(ui, "A rule of thumb from your GPU, VRAM and RAM", 11.5, MUTED);
+                        });
+                    }
+                    ui.add_space(6.0);
                     if let Some(newer) = update_for(&self.cfg, b, &repo.id) {
                         if b.progress.is_none() && b.src.is_none() {
                             ui.horizontal(|ui| {
@@ -912,6 +949,34 @@ impl App {
                                     chip(ui, "Active", GOOD);
                                 }
                             });
+                            let n_inst = b.installed.iter().filter(|x| **x).count();
+                            if installed {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new("Launch arguments").size(12.5).color(MUTED));
+                                    let a = self.cfg.launch_args.entry(repo.id.clone()).or_default();
+                                    if ui.add(egui::TextEdit::singleline(a).desired_width(300.0).hint_text("optional, for this build only")).lost_focus() {
+                                        args_changed = true;
+                                    }
+                                });
+                            }
+                            if n_inst > 1 {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    if button(ui, "Roll back", vec2(120.0, 34.0), Kind::Ghost, true).clicked() {
+                                        roll = Some(i);
+                                    }
+                                    let pending = self.pending_clean == Some(i);
+                                    if button(ui, if pending { "Click again to delete" } else { "Remove other versions" }, vec2(220.0, 34.0), if pending { Kind::Primary } else { Kind::Ghost }, true).clicked() {
+                                        if pending {
+                                            clean = Some(i);
+                                        } else {
+                                            self.pending_clean = Some(i);
+                                        }
+                                    }
+                                    label(ui, &format!("{n_inst} versions installed"), 12.0, MUTED);
+                                });
+                            }
                             if installed && repo.id == "victory-nvidia" {
                                 ui.add_space(6.0);
                                 if button(ui, "Copy victory.exe next to the game exe", vec2(300.0, 34.0), Kind::Ghost, true).clicked() {
@@ -977,6 +1042,16 @@ impl App {
         });
         if let Some(i) = update_now {
             self.update_build(i);
+        }
+        if let Some(i) = roll {
+            self.rollback(i);
+        }
+        if let Some(i) = clean {
+            self.pending_clean = None;
+            self.remove_other_versions(i);
+        }
+        if args_changed {
+            self.cfg.save();
         }
         if let Some(i) = guide_open {
             self.guide = Some(i);
@@ -1075,6 +1150,8 @@ impl App {
                 self.tile(ui, tw, "Disk read", "MB/s (may be cached)", b.as_ref().map(|b| b.disk_r), best.disk_r, 0);
             });
             label(ui, "Bars compare against your own best run on this PC.", 12.0, MUTED);
+            ui.add_space(14.0);
+            self.bench_history_card(ui);
             ui.add_space(14.0);
             glass().show(ui, |ui| {
                 ui.set_width(ui.available_width() - 4.0);
@@ -1226,6 +1303,23 @@ impl App {
         ui.add_space(14.0);
         glass().show(ui, |ui| {
             ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "Startup", 18.0);
+            ui.add_space(4.0);
+            if ui.checkbox(&mut self.cfg.autostart, "Start the launcher with Windows").changed() {
+                let on = self.cfg.autostart;
+                match extras::set_autostart(on) {
+                    Ok(_) => self.cfg.save(),
+                    Err(e) => {
+                        self.cfg.autostart = !on;
+                        self.toast(format!("Could not change it: {e}"));
+                    }
+                }
+            }
+            label(ui, "Adds or removes one entry in your own Windows startup list. Nothing else changes.", 12.0, MUTED);
+        });
+        ui.add_space(14.0);
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
             strong(ui, "Guided tour", 18.0);
             ui.add_space(4.0);
             label(ui, "A mouse pointer walks you through every page and shows what each part does.", 12.0, MUTED);
@@ -1294,6 +1388,8 @@ impl eframe::App for App {
         let t = ctx.input(|i| i.time) as f32;
         self.now = t;
         self.pump(&ctx);
+        self.track_run(t);
+        stats::set_phase((t - self.stat_t).clamp(0.0, 1.0));
         if t - self.game_checked > 2.0 {
             self.game = check_game(&self.cfg.game_dir);
             self.game_checked = t;
@@ -1386,6 +1482,8 @@ impl eframe::App for App {
         }
 
         self.guide_window(&ctx);
+        self.crash_window(&ctx);
+        self.shortcuts(&ctx, t);
         self.tour_ui(&ctx, t);
         self.intro(ui, full, t);
 

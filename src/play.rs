@@ -236,6 +236,8 @@ impl App {
         let ticker = Rect::from_min_max(pos2(c.left(), c.bottom() - tick_h), c.right_bottom());
         let db = ticker.top() - 22.0;
 
+        self.running_pill(ui, c, t);
+
         // title block
         let name = std::path::Path::new(&self.cfg.game_dir)
             .file_name()

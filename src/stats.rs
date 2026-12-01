@@ -127,21 +127,32 @@ fn ring(p: &egui::Painter, c: Pos2, r: f32, frac: f32, col: Color32) {
     }
 }
 
-/// Polyline with a soft fill underneath. `data` is 0..=max.
+static PHASE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How far (0..1) we are into the current one-second sample; lets every chart glide instead of jump.
+pub fn set_phase(v: f32) {
+    PHASE.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn phase() -> f32 {
+    f32::from_bits(PHASE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Polyline with a soft fill underneath. `data` is 0..=max. The line slides left continuously and its
+/// head glides toward the newest sample, so nothing snaps once a second.
 pub fn spark(p: &egui::Painter, rect: Rect, data: &[f32], max: f32, col: Color32, window: usize) {
-    if data.len() < 2 {
+    if data.len() < 3 {
         return;
     }
+    let s = phase();
     let step = rect.width() / (window.max(2) - 1) as f32;
-    let pts: Vec<Pos2> = data
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            let x = rect.right() - (data.len() - 1 - i) as f32 * step;
-            let y = rect.bottom() - (v / max).clamp(0.0, 1.0) * rect.height();
-            pos2(x, y)
-        })
+    let n = data.len();
+    let y_of = |v: f32| rect.bottom() - (v / max).clamp(0.0, 1.0) * rect.height();
+    let mut pts: Vec<Pos2> = (0..n - 1)
+        .map(|i| pos2(rect.right() - ((n - 2 - i) as f32 + s) * step, y_of(data[i])))
         .collect();
+    let head = data[n - 2] + (data[n - 1] - data[n - 2]) * s;
+    pts.push(pos2(rect.right(), y_of(head)));
     let mut m = Mesh::default();
     for (i, pt) in pts.iter().enumerate() {
         m.colored_vertex(*pt, alpha(col, 64));
@@ -164,21 +175,23 @@ fn gauge_card(
     ui: &mut Ui,
     size: egui::Vec2,
     label: &str,
-    frac: Option<f32>,
-    big: String,
+    val: Option<(f32, f32)>, // (value, full scale)
+    fmt: &dyn Fn(f32) -> String,
     sub: String,
     col: Color32,
     hist: &[f32],
+    glide: f32,
 ) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter().clone();
     card_bg(&p, rect);
-    let shown = ui.ctx().animate_value_with_time(Id::new(("gauge", label)), frac.unwrap_or(0.0), 0.5);
-    ring(&p, rect.left_top() + vec2(58.0, size.y / 2.0 - 6.0), 34.0, shown, col);
-    p.text(rect.left_top() + vec2(112.0, 18.0), Align2::LEFT_TOP, label.to_uppercase(), bold(10.5), MUTED);
-    p.text(rect.left_top() + vec2(112.0, 36.0), Align2::LEFT_TOP, big, bold(26.0), TEXT);
-    p.text(rect.left_top() + vec2(112.0, 70.0), Align2::LEFT_TOP, sub, FontId::proportional(12.0), MUTED);
-    let sp = Rect::from_min_max(rect.left_bottom() + vec2(112.0, -34.0), rect.right_bottom() + vec2(-14.0, -12.0));
+    let shown = ui.ctx().animate_value_with_time(Id::new(("gauge_v", label)), val.map(|v| v.0).unwrap_or(0.0), glide);
+    let frac = val.map(|v| shown / v.1.max(0.001)).unwrap_or(0.0);
+    ring(&p, rect.left_top() + vec2(58.0, size.y / 2.0 - 4.0), 34.0, frac, col);
+    p.text(rect.left_top() + vec2(112.0, 16.0), Align2::LEFT_TOP, label.to_uppercase(), bold(10.5), MUTED);
+    p.text(rect.left_top() + vec2(112.0, 32.0), Align2::LEFT_TOP, if val.is_some() { fmt(shown) } else { "-".into() }, bold(26.0), TEXT);
+    p.text(rect.left_top() + vec2(112.0, 66.0), Align2::LEFT_TOP, sub, FontId::proportional(12.0), MUTED);
+    let sp = Rect::from_min_max(rect.left_bottom() + vec2(112.0, -28.0), rect.right_bottom() + vec2(-14.0, -12.0));
     spark(&p.with_clip_rect(sp.expand(2.0)), sp, hist, 100.0, col, 120);
 }
 
@@ -193,36 +206,49 @@ impl App {
         label(ui, "Read from Windows and nvidia-smi once a second. Nothing is sent anywhere.", 14.0, MUTED);
         ui.add_space(14.0);
         let last = self.stats.back().cloned();
+        let stat_t = self.stat_t;
         let hist = &self.stats;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let gap = 12.0;
             let w = ui.available_width() - 8.0;
             let cw = (w - gap * 3.0) / 4.0;
-            let gpu = last.as_ref().and_then(|s| s.gpu.clone());
             let gpu_hist = series(hist, |s| s.gpu.as_ref().map(|g| g.util).unwrap_or(0.0));
             let vram_hist = series(hist, |s| s.gpu.as_ref().map(|g| (g.vram_used / g.vram_total.max(1.0) * 100.0) as f32).unwrap_or(0.0));
             let cpu_hist = series(hist, |s| s.cpu);
             let ram_hist = series(hist, |s| (s.ram_used / s.ram_total.max(0.1) * 100.0) as f32);
+            // each card takes the new reading a beat after the one before it, so they do not all jump together
+            let age = (ui.ctx().input(|i| i.time) as f32 - stat_t).max(0.0);
+            let pick = |k: usize| -> Option<Sample> {
+                if hist.len() >= 2 && age < 0.22 * k as f32 {
+                    hist.get(hist.len() - 2).cloned()
+                } else {
+                    last.clone()
+                }
+            };
+            let (s0, s1, s2, s3) = (pick(0), pick(1), pick(2), pick(3));
+            let g0 = s0.as_ref().and_then(|s| s.gpu.clone());
+            let g1 = s1.as_ref().and_then(|s| s.gpu.clone());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                let sz = vec2(cw, 112.0);
-                match &gpu {
-                    Some(g) => gauge_card(ui, sz, "GPU load", Some(g.util / 100.0), format!("{:.0}%", g.util), format!("{:.0} °C  ·  {:.0} W", g.temp, g.power), PINK, &gpu_hist),
-                    None => gauge_card(ui, sz, "GPU load", None, "-".into(), "No NVIDIA data".into(), PINK, &gpu_hist),
+                let sz = vec2(cw, 124.0);
+                match &g0 {
+                    Some(g) => gauge_card(ui, sz, "GPU load", Some((g.util, 100.0)), &|v| format!("{:.0}%", v), format!("{:.0} °C  ·  {:.0} W", g.temp, g.power), PINK, &gpu_hist, 1.1),
+                    None => gauge_card(ui, sz, "GPU load", None, &|_| String::new(), "No NVIDIA data".into(), PINK, &gpu_hist, 1.1),
                 }
-                match &gpu {
-                    Some(g) => gauge_card(ui, sz, "VRAM", Some((g.vram_used / g.vram_total.max(1.0)) as f32), format!("{:.1} GB", g.vram_used / 1024.0), format!("of {:.0} GB", g.vram_total / 1024.0), ORANGE, &vram_hist),
-                    None => gauge_card(ui, sz, "VRAM", None, "-".into(), "No NVIDIA data".into(), ORANGE, &vram_hist),
+                match &g1 {
+                    Some(g) => gauge_card(ui, sz, "VRAM", Some((g.vram_used as f32 / 1024.0, g.vram_total as f32 / 1024.0)), &|v| format!("{:.1} GB", v), format!("of {:.0} GB", g.vram_total / 1024.0), ORANGE, &vram_hist, 1.3),
+                    None => gauge_card(ui, sz, "VRAM", None, &|_| String::new(), "No NVIDIA data".into(), ORANGE, &vram_hist, 1.3),
                 }
-                match &last {
-                    Some(s) => gauge_card(ui, sz, "CPU", Some(s.cpu / 100.0), format!("{:.0}%", s.cpu), format!("{} threads", s.cores.len()), SKY, &cpu_hist),
-                    None => gauge_card(ui, sz, "CPU", None, "-".into(), "Sampling...".into(), SKY, &cpu_hist),
+                match &s2 {
+                    Some(s) => gauge_card(ui, sz, "CPU", Some((s.cpu, 100.0)), &|v| format!("{:.0}%", v), format!("{} threads", s.cores.len()), SKY, &cpu_hist, 0.9),
+                    None => gauge_card(ui, sz, "CPU", None, &|_| String::new(), "Sampling...".into(), SKY, &cpu_hist, 0.9),
                 }
-                match &last {
-                    Some(s) => gauge_card(ui, sz, "Memory", Some((s.ram_used / s.ram_total.max(0.1)) as f32), format!("{:.1} GB", s.ram_used), format!("of {:.0} GB", s.ram_total), SKY, &ram_hist),
-                    None => gauge_card(ui, sz, "Memory", None, "-".into(), "Sampling...".into(), SKY, &ram_hist),
+                match &s3 {
+                    Some(s) => gauge_card(ui, sz, "Memory", Some((s.ram_used as f32, s.ram_total as f32)), &|v| format!("{:.1} GB", v), format!("of {:.0} GB", s.ram_total), SKY, &ram_hist, 1.5),
+                    None => gauge_card(ui, sz, "Memory", None, &|_| String::new(), "Sampling...".into(), SKY, &ram_hist, 1.5),
                 }
             });
+            let gpu = last.as_ref().and_then(|s| s.gpu.clone());
             ui.add_space(gap);
 
             // chart + gpu details
@@ -318,7 +344,8 @@ impl App {
                         let x = area.left() + i as f32 * (bw + 4.0);
                         let track = Rect::from_min_size(pos2(x, area.top()), vec2(bw, area.height()));
                         p.rect_filled(track, CornerRadius::same(3), Color32::from_white_alpha(18));
-                        let hh = (c / 100.0).clamp(0.0, 1.0) * area.height();
+                        let sm = ui.ctx().animate_value_with_time(Id::new(("core", i)), *c, 0.9 + (i % 4) as f32 * 0.12);
+                        let hh = (sm / 100.0).clamp(0.0, 1.0) * area.height();
                         p.rect_filled(Rect::from_min_max(pos2(x, area.bottom() - hh), pos2(x + bw, area.bottom())), CornerRadius::same(3), SKY);
                     }
                 }

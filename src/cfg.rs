@@ -11,6 +11,13 @@ pub struct Best {
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
+pub struct HistEntry {
+    pub multi: f64,
+    pub mem: f64,
+    pub disk_w: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
 pub struct ExtraRepo {
     pub owner: String,
     pub repo: String,
@@ -29,6 +36,12 @@ pub struct Config {
     pub auto_update_builds: bool,
     #[serde(default)]
     pub tour_done: bool,
+    #[serde(default)]
+    pub autostart: bool,
+    #[serde(default)]
+    pub launch_args: HashMap<String, String>,
+    #[serde(default)]
+    pub bench_history: Vec<HistEntry>,
     pub game_dir: String,
     pub active_repo: String,
     pub active_tag: HashMap<String, String>,
