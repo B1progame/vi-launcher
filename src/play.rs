@@ -10,16 +10,35 @@ struct Row {
     owner: String,
     repo: String,
     tagline: String,
+    score: Option<f32>,
+    verified: bool,
+    fps: Option<f32>,
+}
+
+fn row_from_repo(i: usize) -> Row {
+    let r = repos::get(i);
+    Row { title: r.title.clone(), sub: String::new(), sub_col: MUTED, idx: Some(i), owner: r.owner.clone(), repo: r.repo.clone(), tagline: r.tagline.clone(), score: None, verified: false, fps: None }
+}
+
+fn ring_small(p: &egui::Painter, c: egui::Pos2, r: f32, frac: f32, col: Color32) {
+    use eframe::egui::Shape;
+    let pts = |a0: f32, a1: f32| -> Vec<egui::Pos2> {
+        (0..=40).map(|i| { let a = (a0 + (a1 - a0) * i as f32 / 40.0).to_radians(); c + vec2(a.cos(), a.sin()) * r }).collect()
+    };
+    p.add(Shape::line(pts(0.0, 360.0), Stroke::new(3.0, Color32::from_white_alpha(28))));
+    let f = frac.clamp(0.0, 1.0);
+    if f > 0.01 {
+        p.add(Shape::line(pts(-90.0, -90.0 + 360.0 * f), Stroke::new(3.2, col)));
+    }
 }
 
 impl App {
-    /// The two builds shown on the start screen: the best matches for this GPU from the tracker,
-    /// always including the one that Launch would start.
-    fn start_rows(&self) -> Vec<Row> {
+    /// Every build this PC can use: tracker matches for the GPU first (best first), then anything added by hand.
+    fn all_rows(&self) -> Vec<Row> {
         let mut rows: Vec<Row> = Vec::new();
         let vendor = self.sys.as_ref().and_then(|s| s.gpus.first()).and_then(|g| discover::vendor_of(&g.name));
         if let Some(Ok(tr)) = &self.tracker {
-            for (_, p) in discover::rank(tr, vendor).into_iter().take(2) {
+            for (sc, p) in discover::rank_n(tr, vendor, 14) {
                 let (o, r) = p.repo.split_once('/').unwrap_or(("", ""));
                 rows.push(Row {
                     title: p.name.clone(),
@@ -29,60 +48,94 @@ impl App {
                     owner: o.into(),
                     repo: r.into(),
                     tagline: p.summary.clone(),
+                    score: Some(sc),
+                    verified: p.verified,
+                    fps: Some(p.fps),
                 });
             }
         }
-        if rows.is_empty() {
-            for i in 0..repos::len().min(2) {
-                let r = repos::get(i);
-                rows.push(Row { title: r.title.clone(), sub: String::new(), sub_col: MUTED, idx: Some(i), owner: r.owner.clone(), repo: r.repo.clone(), tagline: r.tagline.clone() });
-            }
-        }
-        if let Some((ai, _)) = self.active() {
-            if !rows.iter().any(|r| r.idx == Some(ai)) {
-                let r = repos::get(ai);
-                let row = Row { title: r.title.clone(), sub: String::new(), sub_col: MUTED, idx: Some(ai), owner: r.owner.clone(), repo: r.repo.clone(), tagline: r.tagline.clone() };
-                if rows.len() >= 2 { rows[1] = row } else { rows.push(row) }
+        for i in 0..repos::len() {
+            if !rows.iter().any(|r| r.idx == Some(i)) {
+                rows.push(row_from_repo(i));
             }
         }
         for row in rows.iter_mut() {
-            match row.idx {
+            let fps = row.fps.filter(|f| *f > 0.0).map(|f| format!("{f:.0} fps  ·  "));
+            let (state, col) = match row.idx {
                 Some(i) => {
                     let tag = self.cfg.active_tag.get(&repos::get(i).id).cloned();
                     let b = &self.builds[i];
-                    (row.sub, row.sub_col) = match (&tag, self.active_exists(i), b.releases.first()) {
+                    match (&tag, self.active_exists(i), b.releases.first()) {
                         (Some(tg), true, _) => (format!("{tg} installed"), GOOD),
                         (_, _, Some(rel)) => (format!("{} available", rel.tag), MUTED),
                         _ if b.loading => ("Checking GitHub".to_string(), MUTED),
-                        _ => ("Release list unavailable, see Builds".to_string(), WARN),
-                    };
+                        _ => ("Open Builds to install".to_string(), WARN),
+                    }
                 }
-                None => {
-                    row.sub = "Recommended for your GPU. Click to add".into();
-                    row.sub_col = ORANGE;
-                }
+                None => ("Not added yet".to_string(), ORANGE),
+            };
+            row.sub = format!("{}{}", fps.unwrap_or_default(), state);
+            row.sub_col = col;
+        }
+        rows
+    }
+
+    /// The two builds shown on the start screen: the best matches, always including the one Launch would start.
+    fn start_rows(&self, all: &[Row]) -> Vec<Row> {
+        let mut rows: Vec<Row> = all.iter().take(2).cloned().collect();
+        if let Some((ai, _)) = self.active() {
+            if !rows.iter().any(|r| r.idx == Some(ai)) {
+                let row = all.iter().find(|r| r.idx == Some(ai)).cloned().unwrap_or_else(|| row_from_repo(ai));
+                if rows.len() >= 2 { rows[1] = row } else { rows.push(row) }
             }
         }
         rows
     }
 
     fn build_row(&self, ui: &mut Ui, key: usize, row: &Row, active: bool) -> egui::Response {
-        let (rect, resp) = ui.allocate_exact_size(vec2(320.0, 62.0), Sense::click());
+        let (rect0, resp) = ui.allocate_exact_size(vec2(330.0, 66.0), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(Id::new(("brow", key)), resp.hovered(), 0.14);
         let act = ui.ctx().animate_bool_with_time(Id::new(("browact", key)), active, 0.2);
+        let rect = rect0.translate(vec2(0.0, -2.0 * hov));
         let p = ui.painter().clone();
-        let rad = CornerRadius::same(14);
-        p.rect_filled(rect, rad, Color32::from_rgba_unmultiplied(10, 8, 22, (190.0 + 40.0 * hov + 20.0 * act) as u8));
-        p.rect_stroke(rect, rad, Stroke::new(1.0 + 0.6 * act, lerp_color(Color32::from_white_alpha(34), PINK, act)), egui::StrokeKind::Inside);
-        let lr = Rect::from_min_size(rect.left_top() + vec2(11.0, 11.0), vec2(40.0, 40.0));
-        match row.idx {
-            Some(i) => self.repo_logo(ui, i, lr, 10),
-            None => generic_logo(ui, &row.title, lr, 10),
+        let rad = CornerRadius::same(15);
+        if act > 0.0 {
+            for k in 1..4u8 {
+                p.rect_filled(rect.expand(k as f32 * 2.5), CornerRadius::same(15 + k * 2), alpha(PINK, ((20.0 * act) as u8) / k));
+            }
         }
-        p.text(rect.left_top() + vec2(64.0, 13.0), Align2::LEFT_TOP, &row.title, bold(15.0), TEXT);
-        p.text(rect.left_top() + vec2(64.0, 34.0), Align2::LEFT_TOP, &row.sub, FontId::proportional(12.0), row.sub_col);
-        if active {
-            p.circle_filled(rect.right_center() - vec2(20.0, 0.0), 5.0, PINK);
+        p.rect_filled(rect, rad, Color32::from_rgba_unmultiplied(14, 10, 30, (205.0 + 30.0 * hov) as u8));
+        p.line_segment([rect.left_top() + vec2(16.0, 1.0), rect.right_top() + vec2(-16.0, 1.0)], Stroke::new(1.0, Color32::from_white_alpha((34.0 + 30.0 * hov) as u8)));
+        p.rect_stroke(rect, rad, Stroke::new(1.0 + 0.6 * act, lerp_color(Color32::from_white_alpha(32), PINK, act.max(hov * 0.5))), egui::StrokeKind::Inside);
+        let lr = Rect::from_min_size(rect.left_top() + vec2(11.0, 11.0), vec2(44.0, 44.0));
+        match row.idx {
+            Some(i) => self.repo_logo(ui, i, lr, 11),
+            None => generic_logo(ui, &row.title, lr, 11),
+        }
+        let tw = p.layout_no_wrap(row.title.clone(), bold(15.5), TEXT).size().x;
+        p.text(rect.left_top() + vec2(68.0, 13.0), Align2::LEFT_TOP, &row.title, bold(15.5), TEXT);
+        if row.verified {
+            let br = Rect::from_min_size(rect.left_top() + vec2(68.0 + tw + 8.0, 14.0), vec2(56.0, 16.0));
+            p.rect_filled(br, CornerRadius::same(5), alpha(GOOD, 34));
+            p.text(br.center(), Align2::CENTER_CENTER, "VERIFIED", bold(8.5), GOOD);
+        }
+        p.text(rect.left_top() + vec2(68.0, 37.0), Align2::LEFT_TOP, &row.sub, FontId::proportional(12.0), row.sub_col);
+        let rc = rect.right_center() - vec2(28.0, 0.0);
+        match (row.idx, row.score) {
+            (None, _) => {
+                p.circle_stroke(rc, 15.0, Stroke::new(1.6, ORANGE));
+                p.line_segment([rc - vec2(6.0, 0.0), rc + vec2(6.0, 0.0)], Stroke::new(2.0, ORANGE));
+                p.line_segment([rc - vec2(0.0, 6.0), rc + vec2(0.0, 6.0)], Stroke::new(2.0, ORANGE));
+            }
+            (_, Some(sc)) => {
+                ring_small(&p, rc, 15.0, sc, if active { PINK } else if row.verified { GOOD } else { Color32::from_gray(190) });
+                p.text(rc, Align2::CENTER_CENTER, format!("{:.0}", (sc * 100.0).min(99.0)), bold(10.5), TEXT);
+            }
+            _ => {
+                if active {
+                    p.circle_filled(rc, 6.0, PINK);
+                }
+            }
         }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     }
@@ -141,16 +194,27 @@ impl App {
         }
         p.text(pos2(c.left() + 2.0, db - 22.0), Align2::LEFT_TOP, "Choose a build, launch it, watch it run.", FontId::proportional(14.5), alpha(Color32::from_gray(200), (255.0 * rv(1.25)) as u8));
 
-        // the two best builds for this PC
+        // the two best builds for this PC, and a panel with all of them
         let bx = c.left() + 440.0;
         let rows_k = rv(1.0);
-        p.text(pos2(bx, db - 154.0), Align2::LEFT_TOP, "BEST FOR YOUR PC", bold(10.0), alpha(Color32::from_gray(190), (255.0 * rows_k) as u8));
-        let rows = self.start_rows();
+        let all = self.all_rows();
+        p.text(pos2(bx, db - 162.0), Align2::LEFT_TOP, "BEST FOR YOUR PC", bold(10.0), alpha(Color32::from_gray(190), (255.0 * rows_k) as u8));
+        let more_label = format!("More builds ({})", all.len().saturating_sub(2));
+        let more = ui
+            .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(bx + 330.0 - 126.0, db - 168.0), vec2(126.0, 24.0))), |ui| {
+                ui.multiply_opacity(rows_k);
+                button(ui, &more_label, vec2(126.0, 24.0), Kind::Ghost, all.len() > 2).clicked()
+            })
+            .inner;
+        if more {
+            self.more_open = !self.more_open;
+        }
+        let rows = self.start_rows(&all);
         for (n, row) in rows.iter().enumerate() {
-            let y = db - 132.0 + n as f32 * 70.0 + (1.0 - rows_k) * 14.0;
+            let y = db - 142.0 + n as f32 * 76.0 + (1.0 - rows_k) * 14.0;
             let is_active = row.idx.is_some() && active.as_ref().map(|a| a.0) == row.idx;
             let clicked = ui
-                .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(bx, y), vec2(320.0, 62.0))), |ui| {
+                .scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(bx, y), vec2(330.0, 66.0))), |ui| {
                     ui.multiply_opacity(rows_k);
                     self.build_row(ui, n, row, is_active).clicked()
                 })
@@ -161,6 +225,73 @@ impl App {
                     Some(_) => goto = Some(Page::Builds),
                     None => add = Some(row.clone()),
                 }
+            }
+        }
+
+        // every build for this PC, best first
+        if self.more_open {
+            let ctx = ui.ctx().clone();
+            let mut close = false;
+            egui::Window::new("All builds")
+                .title_bar(false)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 30.0])
+                .frame(glass().fill(Color32::from_rgb(18, 14, 36)))
+                .show(&ctx, |ui| {
+                    ui.set_width(560.0);
+                    ui.horizontal(|ui| {
+                        strong(ui, "All builds for your PC", 18.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if button(ui, "Close", vec2(80.0, 30.0), Kind::Ghost, true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    label(ui, "Best match first. Pick one to use it, or add it to the launcher.", 12.5, MUTED);
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical().max_height(380.0).auto_shrink([false, true]).show(ui, |ui| {
+                        for (n, row) in all.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                let (lr, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+                                match row.idx {
+                                    Some(i) => self.repo_logo(ui, i, lr, 10),
+                                    None => generic_logo(ui, &row.title, lr, 10),
+                                }
+                                ui.vertical(|ui| {
+                                    ui.horizontal(|ui| {
+                                        strong(ui, &row.title, 15.0);
+                                        if n < 2 {
+                                            chip(ui, "Top pick", PINK);
+                                        }
+                                        if row.verified {
+                                            chip(ui, "Verified", GOOD);
+                                        }
+                                    });
+                                    label(ui, &row.sub, 12.0, row.sub_col);
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let (txt, kind) = match row.idx {
+                                        Some(i) if self.active_exists(i) => ("Use", Kind::Primary),
+                                        Some(_) => ("Open", Kind::Ghost),
+                                        None => ("Add", Kind::Ghost),
+                                    };
+                                    if button(ui, txt, vec2(76.0, 30.0), kind, true).clicked() {
+                                        match row.idx {
+                                            Some(i) if self.active_exists(i) => set_active = Some(i),
+                                            Some(_) => goto = Some(Page::Builds),
+                                            None => add = Some(row.clone()),
+                                        }
+                                        close = true;
+                                    }
+                                });
+                            });
+                            ui.add_space(6.0);
+                        }
+                    });
+                });
+            if close {
+                self.more_open = false;
             }
         }
 

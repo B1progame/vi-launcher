@@ -131,6 +131,10 @@ fn age_text(iso: &str) -> String {
 
 /// Best matches for this GPU vendor, best first.
 pub fn rank(t: &Tracker, vendor: Option<&str>) -> Vec<(f32, Pick)> {
+    rank_n(t, vendor, 6)
+}
+
+pub fn rank_n(t: &Tracker, vendor: Option<&str>, limit: usize) -> Vec<(f32, Pick)> {
     let mut v: Vec<(f32, Pick)> = t
         .picks
         .iter()
@@ -154,7 +158,7 @@ pub fn rank(t: &Tracker, vendor: Option<&str>) -> Vec<(f32, Pick)> {
         .filter(|(sc, _)| *sc > 0.05)
         .collect();
     v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    v.truncate(6);
+    v.truncate(limit);
     v
 }
 

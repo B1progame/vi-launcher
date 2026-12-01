@@ -36,26 +36,64 @@
           <svg id="scene" viewBox="0 0 1920 1080" width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">
             <defs>
               <linearGradient id="skyAg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#120628" /><stop offset="0.4" stop-color="#4a2078" /><stop offset="0.75" stop-color="#e2607e" /><stop offset="1" stop-color="#ffb06a" />
+                <stop offset="0" stop-color="#0d0522" /><stop offset="0.38" stop-color="#3a1a6c" /><stop offset="0.72" stop-color="#d4587c" /><stop offset="1" stop-color="#ffae66" />
               </linearGradient>
               <linearGradient id="skyBg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#6f5fd0" /><stop offset="0.38" stop-color="#b58be0" /><stop offset="0.68" stop-color="#f39bc3" /><stop offset="0.92" stop-color="#ffbd8c" /><stop offset="1" stop-color="#ffd0a0" />
+                <stop offset="0" stop-color="#5648c8" /><stop offset="0.2" stop-color="#8a62d8" /><stop offset="0.42" stop-color="#c47ad0" /><stop offset="0.62" stop-color="#f598b8" /><stop offset="0.8" stop-color="#ffa883" /><stop offset="0.93" stop-color="#ffc78e" /><stop offset="1" stop-color="#ffdca6" />
               </linearGradient>
-              <radialGradient id="sunglow"><stop offset="0.35" stop-color="#ffd08a" stop-opacity="0.75" /><stop offset="0.7" stop-color="#ff9cb8" stop-opacity="0.28" /><stop offset="1" stop-color="#ff9cb8" stop-opacity="0" /></radialGradient>
-              <linearGradient id="sundisc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2b0" /><stop offset="0.6" stop-color="#ffbf72" /><stop offset="1" stop-color="#ff9a82" /></linearGradient>
-              <linearGradient id="groundg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#9a5aa6" /><stop offset="0.22" stop-color="#5a2c86" /><stop offset="1" stop-color="#1d0d40" />
-              </linearGradient>
-              <linearGradient id="reflg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9a0" stop-opacity="0.7" /><stop offset="1" stop-color="#ff9cb8" stop-opacity="0" /></linearGradient>
-              <linearGradient id="rayg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff0c8" stop-opacity="0.55" /><stop offset="1" stop-color="#fff0c8" stop-opacity="0" /></linearGradient>
-              <linearGradient id="palmFar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a88ad8" /><stop offset="1" stop-color="#7e62b8" /></linearGradient>
-              <linearGradient id="palmNear" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a4ea8" /><stop offset="1" stop-color="#3f2a78" /></linearGradient>
+              <linearGradient id="hazeg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffcf9c" stop-opacity="0" /><stop offset="1" stop-color="#ffcf9c" stop-opacity="0.7" /></linearGradient>
+              <linearGradient id="cloudTint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a98cf0" /><stop offset="0.5" stop-color="#e79bd2" /><stop offset="1" stop-color="#ffbf96" /></linearGradient>
+              <radialGradient id="sunglow"><stop offset="0.2" stop-color="#fff0b8" stop-opacity="0.95" /><stop offset="0.45" stop-color="#ffc27a" stop-opacity="0.5" /><stop offset="0.75" stop-color="#ff8fb0" stop-opacity="0.16" /><stop offset="1" stop-color="#ff8fb0" stop-opacity="0" /></radialGradient>
+              <radialGradient id="sundisc" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fffbe0" /><stop offset="0.7" stop-color="#ffe29a" /><stop offset="1" stop-color="#ffc07a" /></radialGradient>
+              <linearGradient id="groundg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8909e" /><stop offset="0.12" stop-color="#9a5fa8" /><stop offset="0.4" stop-color="#5a3088" /><stop offset="1" stop-color="#1d0d40" /></linearGradient>
+              <linearGradient id="reflfade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" /><stop offset="0.55" stop-color="#fff" stop-opacity="0.25" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient>
+              <linearGradient id="glitterg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0c0" stop-opacity="0.8" /><stop offset="1" stop-color="#ffb8c8" stop-opacity="0" /></linearGradient>
+              <linearGradient id="fogg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc8a0" stop-opacity="0" /><stop offset="1" stop-color="#ffc8a0" stop-opacity="0.62" /></linearGradient>
+              <linearGradient id="bldShade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.32" /><stop offset="0.5" stop-color="#fff" stop-opacity="0" /><stop offset="1" stop-color="#2a0a50" stop-opacity="0.32" /></linearGradient>
+              <linearGradient id="palmFar" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#b394e0" /><stop offset="1" stop-color="#8767c0" /></linearGradient>
+              <linearGradient id="palmNear" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#9a7ad0" /><stop offset="0.5" stop-color="#6a4cae" /><stop offset="1" stop-color="#3c2878" /></linearGradient>
               <radialGradient id="tglowg"><stop offset="0" stop-color="#ffb0d0" stop-opacity="0.6" /><stop offset="0.5" stop-color="#c79af0" stop-opacity="0.25" /><stop offset="1" stop-color="#c79af0" stop-opacity="0" /></radialGradient>
-              <radialGradient id="scrimg"><stop offset="0" stop-color="#2a0c4a" stop-opacity="0.82" /><stop offset="0.6" stop-color="#2a0c4a" stop-opacity="0.46" /><stop offset="1" stop-color="#2a0c4a" stop-opacity="0" /></radialGradient>
+              <radialGradient id="scrimg"><stop offset="0" stop-color="#2a0c4a" stop-opacity="0.42" /><stop offset="0.55" stop-color="#2a0c4a" stop-opacity="0.2" /><stop offset="1" stop-color="#2a0c4a" stop-opacity="0" /></radialGradient>
               <linearGradient id="shineg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0" /><stop offset="0.5" stop-color="#fff" stop-opacity="0.95" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient>
-              <pattern id="winp" width="20" height="28" patternUnits="userSpaceOnUse"><rect x="4" y="6" width="10" height="14" fill="rgba(255,255,255,0.7)" /></pattern>
+              <pattern id="winp" width="22" height="30" patternUnits="userSpaceOnUse"><rect x="5" y="7" width="9" height="13" rx="1.5" fill="rgba(255,248,235,0.42)" /></pattern>
+
               <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
-              <filter id="soft" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="14" /></filter>
+              <filter id="soft" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="16" /></filter>
+              <filter id="soft2" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="3" /></filter>
+              <filter id="bloom" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40" /></filter>
+              <!-- volumetric clouds: noise cut into shapes, tinted by a gradient, with a warm light rim on their undersides -->
+              <filter id="cloudF1" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+                <feTurbulence type="fractalNoise" baseFrequency="0.0024 0.0085" numOctaves="5" seed="3" result="n" />
+                <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3.1 0 0 0 -1.12" result="a" />
+                <feGaussianBlur in="a" stdDeviation="3" result="b" />
+                <feComposite in="SourceGraphic" in2="b" operator="in" result="body" />
+                <feOffset in="b" dx="0" dy="-9" result="up" />
+                <feComposite in="b" in2="up" operator="out" result="rimA" />
+                <feFlood flood-color="#ffe0b0" flood-opacity="0.95" />
+                <feComposite in2="rimA" operator="in" result="rim" />
+                <feMerge><feMergeNode in="body" /><feMergeNode in="rim" /></feMerge>
+              </filter>
+              <filter id="cloudF2" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+                <feTurbulence type="fractalNoise" baseFrequency="0.0042 0.016" numOctaves="5" seed="9" result="n" />
+                <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3.6 0 0 0 -1.5" result="a" />
+                <feGaussianBlur in="a" stdDeviation="2" result="b" />
+                <feComposite in="SourceGraphic" in2="b" operator="in" result="body" />
+                <feOffset in="b" dx="0" dy="-7" result="up" />
+                <feComposite in="b" in2="up" operator="out" result="rimA" />
+                <feFlood flood-color="#ffd0a0" flood-opacity="0.9" />
+                <feComposite in2="rimA" operator="in" result="rim" />
+                <feMerge><feMergeNode in="body" /><feMergeNode in="rim" /></feMerge>
+              </filter>
+              <filter id="ripple" x="0" y="0" width="100%" height="100%">
+                <feTurbulence type="fractalNoise" baseFrequency="0.003 0.07" numOctaves="2" seed="4" result="t" />
+                <feDisplacementMap in="SourceGraphic" in2="t" scale="16" xChannelSelector="R" yChannelSelector="G" result="d" />
+                <feGaussianBlur in="d" stdDeviation="1.6" />
+              </filter>
+              <filter id="grainF" x="0" y="0" width="100%" height="100%">
+                <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="21" result="g" />
+                <feColorMatrix in="g" type="saturate" values="0" />
+              </filter>
+              <mask id="reflmask"><rect x="0" y="640" width="1920" height="440" fill="url(#reflfade)" /></mask>
               <clipPath id="aboveh"><rect x="0" y="0" width="1920" height="640" /></clipPath>
               <clipPath id="gclip"><!--GCLIP--></clipPath>
             </defs>
@@ -63,36 +101,38 @@
             <rect id="skyA" x="0" y="0" width="1920" height="640" fill="url(#skyAg)" opacity="0" />
             <rect id="skyB" x="0" y="0" width="1920" height="640" fill="url(#skyBg)" opacity="0" />
             <g id="stars"></g>
-            <g id="clouds" filter="url(#soft)" opacity="0">
-              <ellipse cx="300" cy="170" rx="230" ry="30" fill="#ffe0f0" opacity="0.45" />
-              <ellipse cx="780" cy="110" rx="300" ry="36" fill="#ffe8f4" opacity="0.4" />
-              <ellipse cx="1270" cy="200" rx="260" ry="32" fill="#ffd8ea" opacity="0.45" />
-              <ellipse cx="1660" cy="120" rx="240" ry="28" fill="#ffe8f4" opacity="0.4" />
-              <ellipse cx="540" cy="320" rx="260" ry="26" fill="#ffd0a8" opacity="0.4" />
-              <ellipse cx="1480" cy="345" rx="300" ry="28" fill="#ffd0a8" opacity="0.4" />
-            </g>
 
             <g clip-path="url(#aboveh)">
-              <g id="rays" opacity="0"></g>
               <g id="sun">
+                <circle id="sunbloom" cx="960" cy="770" r="30" fill="#ffd9a0" filter="url(#bloom)" opacity="0.7" />
                 <circle id="sunglowc" cx="960" cy="770" r="30" fill="url(#sunglow)" />
                 <circle id="sundiscc" cx="960" cy="770" r="20" fill="url(#sundisc)" />
               </g>
             </g>
+            <ellipse id="hazeband" cx="960" cy="640" rx="1000" ry="150" fill="url(#hazeg)" opacity="0" filter="url(#soft)" />
             <circle id="seed" cx="960" cy="640" r="4" fill="#fff" filter="url(#glow)" opacity="0" />
 
-            <g id="far"></g>
-            <g id="near"></g>
-            <g id="city"></g>
+            <g id="cloudsA" opacity="0"><rect id="cloudRectA" x="-240" y="30" width="2400" height="560" fill="url(#cloudTint)" filter="url(#cloudF1)" opacity="0.7" /></g>
+            <g id="cloudsB" opacity="0"><rect id="cloudRectB" x="-240" y="120" width="2400" height="480" fill="url(#cloudTint)" filter="url(#cloudF2)" opacity="0.9" /></g>
+
+            <g id="skylineWrap">
+              <g id="far"></g>
+              <g id="near"></g>
+              <g id="city"></g>
+            </g>
+            <rect id="fog" x="0" y="360" width="1920" height="282" fill="url(#fogg)" opacity="0" />
+
             <rect id="floor" x="0" y="640" width="1920" height="440" fill="url(#groundg)" opacity="0" />
-            <polygon id="refl" points="925,640 995,640 1220,1080 700,1080" fill="url(#reflg)" opacity="0" />
-            <g id="shimmer"></g>
-            <g id="grid"></g>
-            <line id="hz" x1="0" y1="640" x2="1920" y2="640" stroke="#fff0d8" stroke-width="3" filter="url(#glow)" opacity="0" />
+            <g id="reflwrap" opacity="0" mask="url(#reflmask)">
+              <g filter="url(#ripple)"><g transform="translate(0,1280) scale(1,-1)" opacity="0.5"><use href="#skylineWrap" /></g></g>
+            </g>
+            <polygon id="glitter" points="880,640 1040,640 1260,1080 660,1080" fill="url(#glitterg)" opacity="0" filter="url(#soft2)" />
+            <g id="shimmer" filter="url(#soft2)"></g>
+            <ellipse id="hz" cx="960" cy="641" rx="900" ry="9" fill="#fff0cc" filter="url(#glow)" opacity="0" />
             <g id="palms"></g>
             <g id="birds"></g>
 
-            <ellipse id="tscrim" cx="960" cy="276" rx="860" ry="240" fill="url(#scrimg)" opacity="0" />
+            <ellipse id="tscrim" cx="960" cy="276" rx="1000" ry="300" fill="url(#scrimg)" opacity="0" />
             <ellipse id="tglow" cx="960" cy="276" rx="760" ry="250" fill="url(#tglowg)" opacity="0" />
             <g id="text">
               <g id="shadow" fill="#3a1060" opacity="0"></g>
@@ -101,6 +141,7 @@
               <g id="sparks"></g>
               <g id="twinkle"></g>
             </g>
+            <rect id="grain" x="0" y="0" width="1920" height="1080" filter="url(#grainF)" opacity="0.07" style="mix-blend-mode:overlay" />
           </svg>
           <div id="logoglow"></div>
           <div id="flare"></div>
@@ -136,78 +177,63 @@
         tl.to(c, { opacity: 0.3 + rng() * 0.6, duration: 0.5 + rng() * 0.5, yoyo: true, repeat: 1, ease: "sine.inOut" }, 0.2 + rng() * 2.2);
       }
 
-      // ---------- low-poly lilac hills: facets pop up from the centre outwards
+      // ---------- low-poly hills in hazy lilac and peach: facets pop up from the centre outwards
       function ridge(group, base, amp, c1, c2, delay) {
-        const pts = [], n = 20;
+        const pts = [], n = 22;
         for (let i = 0; i <= n; i++) {
           const edge = Math.abs(i / n - 0.5) * 2;
           pts.push([(i / n) * 1920, HY - base - amp * (0.25 + 0.75 * edge) * (0.55 + rng() * 0.7)]);
         }
         for (let i = 0; i < n; i++) {
           const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+          const slopeLight = y1 < y0 ? 0.0 : 0.35; // facets that face the sun are lighter
           [[[x0, y0], [x1, y1], [x0, HY]], [[x1, y1], [x1, HY], [x0, HY]]].forEach((t, k) => {
-            const p = $("polygon", { points: t.map((q) => q.join(",")).join(" "), fill: rgb(mix(c1, c2, rng() * 0.9)), opacity: 0 }, group);
+            const p = $("polygon", { points: t.map((q) => q.join(",")).join(" "), fill: rgb(mix(c1, c2, Math.min(1, rng() * 0.6 + slopeLight + k * 0.1))), opacity: 0 }, group);
             const d = Math.abs((x0 + x1) / 2 - 960) / 960 + k * 0.02;
             tl.fromTo(p, { opacity: 0, scaleY: 0.2, svgOrigin: "960 " + HY }, { opacity: 1, scaleY: 1, svgOrigin: "960 " + HY, duration: 0.55, ease: "back.out(1.4)" }, delay + d * 0.9);
           });
         }
       }
-      ridge(document.getElementById("far"), 14, 120, [128, 98, 190], [182, 150, 228], 1.2);
-      ridge(document.getElementById("near"), 0, 70, [96, 66, 156], [138, 104, 192], 1.45);
+      ridge(document.getElementById("far"), 14, 120, [96, 62, 140], [164, 108, 180], 1.2);
+      ridge(document.getElementById("near"), 0, 70, [62, 38, 104], [120, 76, 148], 1.45);
 
-      // ---------- ground: soft perspective lines that build, a sun path and glints
-      const grid = document.getElementById("grid");
-      const gl = [];
-      for (let i = -9; i <= 9; i++) {
-        const p = $("path", { d: `M960,${HY} L${960 + i * 230},1080`, pathLength: 1, "stroke-dasharray": "1 1", "stroke-dashoffset": 1, stroke: "#ffd0ea", "stroke-width": 2.2, "stroke-opacity": 0.4, fill: "none" }, grid);
-        gl.push(p);
-        tl.to(p, { strokeDashoffset: 0, duration: 0.9, ease: "power2.out" }, 1.5 + Math.abs(i) * 0.05);
-      }
-      for (let k = 0; k < 11; k++) {
-        const y = HY + 440 * Math.pow((k + 1) / 11, 2.1);
-        const p = $("path", { d: `M0,${y} L1920,${y}`, pathLength: 1, "stroke-dasharray": "1 1", "stroke-dashoffset": 1, stroke: "#ffd0ea", "stroke-width": 2.2, "stroke-opacity": 0.4, fill: "none" }, grid);
-        gl.push(p);
-        tl.to(p, { strokeDashoffset: 0, duration: 0.8, ease: "power2.out" }, 1.35 + k * 0.08);
-      }
+      // ---------- ground: a glossy waterfront with the skyline reflected and a glittering sun path
       const shimmer = document.getElementById("shimmer");
-      for (let i = 0; i < 22; i++) {
-        const u = (i + 1) / 23, y = HY + 440 * Math.pow(u, 1.9), half = lerp(24, 230, Math.pow(u, 1.2)) * (0.4 + rng() * 0.6);
-        const r = $("rect", { x: SX - half / 2 + (rng() - 0.5) * 40, y, width: half, height: 2 + u * 4, rx: 2, fill: "#fff3d0", opacity: 0 }, shimmer);
-        tl.to(r, { opacity: 0.35 + rng() * 0.4, duration: 0.5 + rng() * 0.5, yoyo: true, repeat: 5, ease: "sine.inOut" }, 3.0 + rng() * 2.0);
+      for (let i = 0; i < 26; i++) {
+        const u = (i + 1) / 27, y = HY + 440 * Math.pow(u, 1.9), half = lerp(30, 300, Math.pow(u, 1.15)) * (0.35 + rng() * 0.65);
+        const r = $("rect", { x: SX - half / 2 + (rng() - 0.5) * 70, y, width: half, height: 2 + u * 5, rx: 3, fill: "#fff3d0", opacity: 0 }, shimmer);
+        tl.to(r, { opacity: 0.25 + rng() * 0.5, duration: 0.5 + rng() * 0.6, yoyo: true, repeat: 6, ease: "sine.inOut" }, 3.0 + rng() * 2.4);
       }
 
       // ---------- sunrise: a seed of light grows into the sun, the horizon builds, the sky wakes up
       tl.set("#seed", { opacity: 1 }, 0.4);
       tl.fromTo("#seed", { attr: { r: 2 } }, { attr: { r: 10 }, duration: 0.4, ease: "power2.out" }, 0.4);
       tl.to("#seed", { opacity: 0, duration: 0.3 }, 0.95);
-      tl.fromTo("#hz", { opacity: 0, scaleX: 0, svgOrigin: "960 " + HY }, { opacity: 1, scaleX: 1, svgOrigin: "960 " + HY, duration: 1.0, ease: "power3.out" }, 0.7);
-      tl.fromTo("#sundiscc", { attr: { cy: 770, r: 20 } }, { attr: { cy: 470, r: 230 }, duration: 1.7, ease: "power3.out" }, 0.8);
-      tl.fromTo("#sunglowc", { attr: { cy: 770, r: 30 } }, { attr: { cy: 470, r: 620 }, duration: 1.9, ease: "power3.out" }, 0.8);
+      tl.fromTo("#hz", { opacity: 0, scaleX: 0, svgOrigin: "960 641" }, { opacity: 0.85, scaleX: 1, svgOrigin: "960 641", duration: 1.2, ease: "power3.out" }, 0.7);
+      tl.fromTo("#sundiscc", { attr: { cy: 770, r: 20 } }, { attr: { cy: 470, r: 150 }, duration: 1.7, ease: "power3.out" }, 0.8);
+      tl.fromTo("#sunglowc", { attr: { cy: 770, r: 30 } }, { attr: { cy: 470, r: 640 }, duration: 1.9, ease: "power3.out" }, 0.8);
+      tl.fromTo("#sunbloom", { attr: { cy: 770, r: 30 } }, { attr: { cy: 470, r: 240 }, duration: 1.9, ease: "power3.out" }, 0.8);
       tl.fromTo("#sun", { opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.8);
       tl.to("#skyA", { opacity: 1, duration: 1.5, ease: "power1.out" }, 0.9);
-      tl.fromTo("#floor", { opacity: 0 }, { opacity: 1, duration: 1.0 }, 1.3);
+      tl.to("#hazeband", { opacity: 1, duration: 1.4 }, 1.2);
+      tl.fromTo("#floor", { opacity: 0 }, { opacity: 1, duration: 1.2 }, 1.3);
 
       // ---------- the sun sinks behind the city and golden hour takes over: the look of the game
-      tl.to("#sundiscc", { attr: { cy: 610, r: 250 }, duration: 1.4, ease: "power2.inOut" }, 2.5);
-      tl.to("#sunglowc", { attr: { cy: 610 }, duration: 1.4, ease: "power2.inOut" }, 2.5);
-      tl.to("#skyA", { opacity: 0, duration: 1.3 }, 2.7);
-      tl.to("#skyB", { opacity: 1, duration: 1.3 }, 2.7);
-      tl.to("#stars", { opacity: 0, duration: 0.9 }, 2.7);
-      tl.to("#clouds", { opacity: 1, duration: 1.2 }, 3.0);
-      tl.to("#clouds", { x: 70, duration: 8.8, ease: "none" }, 0);
-      tl.to("#refl", { opacity: 1, duration: 1.0 }, 3.0);
-      // sun rays fan out from behind the skyline
-      const rays = document.getElementById("rays");
-      for (let i = 0; i < 9; i++) {
-        const a = (-72 + i * 18) * Math.PI / 180, w = 0.05 + rng() * 0.05;
-        const L = 1100, cx0 = SX, cy0 = 610;
-        $("polygon", { points: `${cx0},${cy0} ${cx0 + Math.sin(a - w) * L},${cy0 - Math.cos(a - w) * L} ${cx0 + Math.sin(a + w) * L},${cy0 - Math.cos(a + w) * L}`, fill: "url(#rayg)" }, rays);
-      }
-      tl.to("#rays", { opacity: 0.55, duration: 1.4, ease: "power2.out" }, 3.0);
-      gsap.set("#rays", { svgOrigin: `${SX} 610` });
-      tl.fromTo("#rays", { rotation: -3 }, { rotation: 3, duration: 8.8, ease: "none" }, 0);
+      tl.to("#sundiscc", { attr: { cy: 600, r: 170 }, duration: 1.5, ease: "power2.inOut" }, 2.2);
+      tl.to("#sunglowc", { attr: { cy: 600 }, duration: 1.5, ease: "power2.inOut" }, 2.2);
+      tl.to("#sunbloom", { attr: { cy: 600 }, duration: 1.5, ease: "power2.inOut" }, 2.2);
+      tl.to("#skyA", { opacity: 0, duration: 1.4 }, 2.3);
+      tl.to("#skyB", { opacity: 1, duration: 1.4 }, 2.3);
+      tl.to("#stars", { opacity: 0, duration: 0.9 }, 2.3);
+      tl.to("#cloudsA", { opacity: 1, duration: 1.6 }, 2.5);
+      tl.to("#cloudsB", { opacity: 1, duration: 1.6 }, 2.8);
+      tl.to("#cloudRectA", { x: -230, duration: 8.8, ease: "none" }, 0);
+      tl.to("#cloudRectB", { x: -400, duration: 8.8, ease: "none" }, 0);
+      tl.to("#reflwrap", { opacity: 1, duration: 1.4 }, 2.6);
+      tl.to("#glitter", { opacity: 0.75, duration: 1.2 }, 2.7);
+      tl.to("#fog", { opacity: 1, duration: 1.4 }, 2.6);
 
-      // ---------- pastel Art Deco skyline with lit window grids and shaded side faces
+      // ---------- pastel Art Deco skyline: soft shading, a sunlit edge, scattered warm windows
       const city = document.getElementById("city");
       const PASTELS = [[245, 166, 200], [184, 160, 232], [156, 199, 242], [255, 194, 154], [232, 176, 216], [170, 188, 240]];
       let cx = -20;
@@ -218,68 +244,97 @@
         const col = PASTELS[Math.floor(rng() * PASTELS.length)];
         const g = $("g", {}, city);
         $("rect", { x: cx, y: HY - h, width: w, height: h, fill: rgb(col) }, g);
+        $("rect", { x: cx, y: HY - h, width: w, height: h, fill: "url(#bldShade)" }, g);
         $("polygon", { points: `${cx + w},${HY - h} ${cx + w + 16},${HY - h + 12} ${cx + w + 16},${HY} ${cx + w},${HY}`, fill: rgb(mix(col, [90, 60, 150], 0.45)) }, g);
         $("rect", { x: cx + w * 0.18, y: HY - h - 22, width: w * 0.64, height: 22, fill: rgb(mix(col, [255, 255, 255], 0.25)) }, g);
         $("rect", { x: cx + w * 0.4, y: HY - h - 44, width: w * 0.2, height: 22, fill: rgb(mix(col, [255, 255, 255], 0.35)) }, g);
-        $("rect", { x: cx, y: HY - h, width: w, height: h, fill: "url(#winp)", opacity: 0.5 }, g);
+        $("rect", { x: cx, y: HY - h, width: w, height: h, fill: "url(#winp)" }, g);
+        for (let k = 0; k < 4; k++) if (rng() < 0.55) $("rect", { x: cx + 6 + rng() * (w - 20), y: HY - h + 8 + rng() * (h - 24), width: 8, height: 12, rx: 1.5, fill: "#ffe2a8", opacity: 0.85 }, g);
         bld.push({ g, d: Math.abs(cx - SX) / 1920 });
         cx += w + 10 + rng() * 16;
       }
       bld.forEach((o) => {
-        tl.fromTo(o.g, { opacity: 0, scaleY: 0, svgOrigin: "960 " + HY }, { opacity: 1, scaleY: 1, svgOrigin: "960 " + HY, duration: 0.8, ease: "power3.out" }, 2.9 + o.d * 0.7);
+        tl.fromTo(o.g, { opacity: 0, scaleY: 0, svgOrigin: "960 " + HY }, { opacity: 1, scaleY: 1, svgOrigin: "960 " + HY, duration: 0.8, ease: "power3.out" }, 2.55 + o.d * 0.7);
       });
 
-      // ---------- lavender palm trees with feathered fronds that grow and then sway
+      // ---------- lavender palm trees with fine feathered fronds that grow and then sway
       const palms = document.getElementById("palms");
-      function frondPath(C, deg, L) {
+      function frondPath(C, deg, L, jitter) {
         const a = deg * Math.PI / 180, d = [Math.cos(a), Math.sin(a)];
-        const P1 = [C[0] + d[0] * L * 0.5, C[1] + d[1] * L * 0.5 - L * 0.3], P2 = [C[0] + d[0] * L, C[1] + d[1] * L + L * 0.22];
-        const N = 13, S = [];
+        const P1 = [C[0] + d[0] * L * 0.5, C[1] + d[1] * L * 0.5 - L * 0.34], P2 = [C[0] + d[0] * L, C[1] + d[1] * L + L * 0.3];
+        const N = 30, S = [];
         for (let i = 0; i <= N; i++) { const t = i / N, u = 1 - t; S.push([u * u * C[0] + 2 * u * t * P1[0] + t * t * P2[0], u * u * C[1] + 2 * u * t * P1[1] + t * t * P2[1]]); }
-        let s = "";
         const f = (v) => v.toFixed(1);
+        let s = "";
         for (let i = 0; i < N; i++) {
           const a0 = S[i], a1 = S[i + 1], tx = a1[0] - a0[0], ty = a1[1] - a0[1], m = Math.hypot(tx, ty) || 1, nx = -ty / m, ny = tx / m;
-          const t = i / N, len = L * 0.13 * Math.pow(Math.sin(Math.PI * Math.min(1, t + 0.08)), 0.75) * (1 - 0.25 * t), dr = len * 0.7;
-          s += `M${f(a0[0])},${f(a0[1])} L${f(a0[0] + nx * len)},${f(a0[1] + ny * len + dr)} L${f(a1[0])},${f(a1[1])} Z M${f(a0[0])},${f(a0[1])} L${f(a0[0] - nx * len)},${f(a0[1] - ny * len + dr)} L${f(a1[0])},${f(a1[1])} Z `;
+          const t = i / N;
+          // leaflets: long in the middle, short at the base and tip, drooping, never perfectly regular
+          const len = L * 0.082 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05)), 0.7) * (0.85 + 0.3 * jitter[i % jitter.length]);
+          const dr = len * (0.9 + t * 0.6);
+          const lx = a0[0] + nx * len, ly = a0[1] + ny * len + dr, rx = a0[0] - nx * len, ry = a0[1] - ny * len + dr;
+          s += `M${f(a0[0])},${f(a0[1])} Q${f((a0[0] + lx) / 2 + 1)},${f((a0[1] + ly) / 2 - 2)} ${f(lx)},${f(ly)} Q${f((a1[0] + lx) / 2)},${f((a1[1] + ly) / 2 + 1)} ${f(a1[0])},${f(a1[1])} Z `;
+          s += `M${f(a0[0])},${f(a0[1])} Q${f((a0[0] + rx) / 2 - 1)},${f((a0[1] + ry) / 2 - 2)} ${f(rx)},${f(ry)} Q${f((a1[0] + rx) / 2)},${f((a1[1] + ry) / 2 + 1)} ${f(a1[0])},${f(a1[1])} Z `;
         }
         return s;
       }
       function palm(cx, baseY, h, lean, scale, delay, fill, rim) {
         const g = $("g", {}, palms);
         const trunk = $("g", {}, g);
-        const N = 14, cl = [];
-        for (let i = 0; i <= N; i++) { const u = i / N; cl.push([cx + lean * (u * u * (3 - 2 * u)) + Math.sin(u * 5) * 6 * scale, baseY - h * u, lerp(26, 9, u) * scale]); }
+        const N = 18, cl = [];
+        for (let i = 0; i <= N; i++) { const u = i / N; cl.push([cx + lean * (u * u * (3 - 2 * u)) + Math.sin(u * 5) * 6 * scale, baseY - h * u, lerp(36, 12, u) * scale]); }
         let left = "", right = "";
         cl.forEach((p) => { left += `${p[0] - p[2] / 2},${p[1]} `; });
         cl.slice().reverse().forEach((p) => { right += `${p[0] + p[2] / 2},${p[1]} `; });
-        $("polygon", { points: left + right, fill, stroke: rim, "stroke-width": 1.4 }, trunk);
+        $("polygon", { points: left + right, fill, stroke: rim, "stroke-width": 1.2 }, trunk);
+        for (let i = 2; i < N; i += 2) { const p = cl[i]; $("line", { x1: p[0] - p[2] / 2, y1: p[1], x2: p[0] + p[2] / 2, y2: p[1] + 2, stroke: "rgba(20,5,50,0.28)", "stroke-width": 1.4 }, trunk); }
         const C = [cl[N][0], cl[N][1]];
-        const angs = [-176, -158, -140, -120, -100, -80, -60, -40, -20, -2, 16, 164];
+        const jitter = []; for (let i = 0; i < 17; i++) jitter.push(rng());
+        const angs = [-178, -160, -142, -124, -106, -88, -70, -52, -34, -16, 2, 18, 162];
         angs.forEach((deg, k) => {
-          const L = (230 + rng() * 80) * scale * (k === 4 || k === 5 ? 0.78 : 1);
+          const L = (250 + rng() * 90) * scale * (k === 5 || k === 6 ? 0.74 : 1);
           const sway = $("g", {}, g), fg = $("g", {}, sway);
-          $("path", { d: frondPath(C, deg, L), fill, stroke: rim, "stroke-width": 1.1 }, fg);
+          $("path", { d: frondPath(C, deg, L, jitter), fill, stroke: rim, "stroke-width": 0.8 }, fg);
           const org = `${C[0]} ${C[1]}`;
-          tl.fromTo(fg, { opacity: 0, scale: 0.05, rotation: k % 2 ? 45 : -45, svgOrigin: org }, { opacity: 1, scale: 1, rotation: 0, svgOrigin: org, duration: 0.8, ease: "back.out(1.4)" }, delay + 0.6 + k * 0.06);
-          tl.fromTo(sway, { rotation: -2.4, svgOrigin: org }, { rotation: 2.4, svgOrigin: org, duration: 1.7 + (k % 3) * 0.25, yoyo: true, repeat: 3, ease: "sine.inOut" }, delay + 1.5);
+          tl.fromTo(fg, { opacity: 0, scale: 0.05, rotation: k % 2 ? 45 : -45, svgOrigin: org }, { opacity: 1, scale: 1, rotation: 0, svgOrigin: org, duration: 0.85, ease: "back.out(1.3)" }, delay + 0.45 + k * 0.05);
+          tl.fromTo(sway, { rotation: -2.2, svgOrigin: org }, { rotation: 2.2, svgOrigin: org, duration: 1.8 + (k % 3) * 0.25, yoyo: true, repeat: 3, ease: "sine.inOut" }, delay + 1.5);
         });
         tl.fromTo(trunk, { opacity: 0, scaleY: 0, svgOrigin: `${cx} ${baseY}` }, { opacity: 1, scaleY: 1, svgOrigin: `${cx} ${baseY}`, duration: 1.0, ease: "power3.out" }, delay);
       }
-      palm(470, 905, 340, 40, 0.62, 3.1, "url(#palmFar)", "rgba(255,170,210,0.45)");
-      palm(1460, 905, 380, -45, 0.66, 3.15, "url(#palmFar)", "rgba(255,170,210,0.45)");
-      palm(190, 1020, 660, 70, 1.0, 3.0, "url(#palmNear)", "rgba(255,150,200,0.4)");
-      palm(1745, 1020, 610, -60, 0.95, 3.05, "url(#palmNear)", "rgba(255,150,200,0.4)");
+      palm(470, 905, 340, 40, 0.62, 2.7, "url(#palmFar)", "rgba(255,175,205,0.4)");
+      palm(1460, 905, 380, -45, 0.66, 2.75, "url(#palmFar)", "rgba(255,175,205,0.4)");
+      palm(190, 1020, 660, 70, 1.0, 2.6, "url(#palmNear)", "rgba(255,160,200,0.38)");
+      palm(1745, 1020, 610, -60, 0.95, 2.65, "url(#palmNear)", "rgba(255,160,200,0.38)");
 
-      // ---------- seagulls drifting across the sky, wings beating
+      // ---------- seagulls: proper silhouettes whose wings flap, drifting on lazy arcs
       const birds = document.getElementById("birds");
-      for (let i = 0; i < 7; i++) {
-        const x = 150 + rng() * 520, y = 90 + rng() * 190, s = 0.7 + rng() * 0.9;
-        const drift = $("g", {}, birds), b = $("path", { d: "M-16,2 Q-8,-9 0,1 Q8,-9 16,2", fill: "none", stroke: "#fffaf6", "stroke-width": 2.6, "stroke-linecap": "round", opacity: 0 }, drift);
-        gsap.set(b, { x, y, scale: s, svgOrigin: `${x} ${y}` });
-        tl.to(b, { opacity: 0.95, duration: 0.6 }, 3.5 + rng() * 0.9);
-        tl.to(drift, { x: 120 + rng() * 80, y: -20 - rng() * 30, duration: 5.3, ease: "none" }, 3.6);
-        tl.fromTo(b, { scaleY: s }, { scaleY: s * -0.35, svgOrigin: `${x} ${y}`, duration: 0.42 + rng() * 0.2, yoyo: true, repeat: 11, ease: "sine.inOut" }, 3.7 + rng() * 0.4);
+      function gull(L, phi) {
+        const f = (v) => v.toFixed(1);
+        const wing = (s) => {
+          const ex = s * 0.46 * L * Math.cos(phi), ey = -0.46 * L * Math.sin(phi);
+          const tx = s * L * Math.cos(phi * 0.55), ty = -L * Math.sin(phi * 0.85) + 0.12 * L;
+          const ux = s * 0.52 * L * Math.cos(phi), uy = -0.66 * L * Math.sin(phi) - 0.1 * L;
+          const lx = s * 0.5 * L * Math.cos(phi), ly = -0.34 * L * Math.sin(phi) + 0.1 * L;
+          return `M0,-1 Q${f(ux)},${f(uy)} ${f(tx)},${f(ty)} Q${f(lx)},${f(ly)} 0,${f(0.1 * L)} Z `;
+        };
+        return wing(-1) + wing(1);
+      }
+      for (let i = 0; i < 6; i++) {
+        const x0 = 120 + rng() * 460, y0 = 70 + rng() * 80, L = 26 + rng() * 30, dur = 5.2 + rng() * 1.2, start = 3.7 + rng() * 0.9;
+        const flapHz = 1.5 + rng() * 0.7, ph = rng() * 6.28, arc = 14 + rng() * 26, dx = 150 + rng() * 140;
+        const g = $("g", { opacity: 0 }, birds);
+        const body = $("path", { fill: "#fff8f2" }, g);
+        const o = { p: 0 };
+        const draw = () => {
+          const time = o.p * dur;
+          const phi = 0.55 * Math.sin(2 * Math.PI * flapHz * time + ph) + 0.18;
+          const x = x0 + dx * o.p, y = y0 - arc * Math.sin(o.p * Math.PI) - 20 * o.p;
+          body.setAttribute("d", gull(L, phi));
+          g.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(-6 * Math.cos(o.p * Math.PI)).toFixed(2)})`);
+        };
+        draw();
+        tl.to(g, { opacity: 0.95, duration: 0.5 }, start).to(g, { opacity: 0, duration: 0.7 }, start + dur - 0.7);
+        tl.to(o, { p: 1, duration: dur, ease: "none", onUpdate: draw }, start);
       }
 
       // ---------- title: a spark traces each letter slowly, then the letters build up from low-poly facets
@@ -290,6 +345,12 @@
         $("path", { d: g.d, transform: "translate(6,9)" }, shadowG);
         return $("path", { d: g.d, pathLength: 1, "stroke-dasharray": "1 1", "stroke-dashoffset": 1 }, outlines);
       });
+      {
+        const m = $("mask", { id: "notletters", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 1920, height: 1080 }, document.querySelector("#scene defs"));
+        $("rect", { x: 0, y: 0, width: 1920, height: 1080, fill: "#fff" }, m);
+        GLYPHS.glyphs.forEach((g) => $("path", { d: g.d, fill: "#000" }, m));
+        shadowG.setAttribute("mask", "url(#notletters)");
+      }
       glyphEls.forEach((p, k) => {
         const L = p.getTotalLength();
         const trail = [];
@@ -315,7 +376,7 @@
           },
         }, st);
       });
-      tl.to("#tscrim", { opacity: 1, duration: 1.0, ease: "power2.out" }, T.trace - 0.5);
+      tl.to("#tscrim", { opacity: 1, duration: 1.6, ease: "power2.out" }, T.trace);
       tl.to("#shadow", { opacity: 0.8, duration: 1.4, ease: "power2.out" }, T.build);
 
       // low-poly mosaic clipped to the letters: cream, pink, lilac
@@ -372,12 +433,11 @@
       tl.fromTo("#sub", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, T.stamp + 0.8);
 
       // depth: the layers drift at different speeds as the camera slowly pushes in
-      gsap.set(["#far", "#near", "#city", "#palms", "#grid"], { svgOrigin: "960 " + HY });
+      gsap.set(["#far", "#near", "#city", "#palms"], { svgOrigin: "960 " + HY });
       tl.to("#far", { scale: 1.05, duration: 8.8, ease: "none" }, 0);
       tl.to("#near", { scale: 1.09, duration: 8.8, ease: "none" }, 0);
       tl.to("#city", { scale: 1.11, duration: 8.8, ease: "none" }, 0);
       tl.to("#palms", { scale: 1.2, duration: 8.8, ease: "none" }, 0);
-      tl.to("#grid", { scale: 1.1, duration: 8.8, ease: "none" }, 0);
       tl.fromTo("#cam", { scale: 1, transformOrigin: "50% 40%" }, { scale: 1.07, duration: 8.8, ease: "none" }, 0);
 
       window.__timelines = window.__timelines || {};

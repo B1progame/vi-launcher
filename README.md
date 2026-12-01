@@ -13,6 +13,7 @@ A desktop launcher, build manager and live performance monitor for community GTA
   - Each download is checked against the SHA-256 the publisher gives. A mismatch deletes the file. If no hash is published you are told. Nothing is started until you press Launch.
   - Optional desktop shortcuts with each project's logo.
 - **Build the newest version**: next to each project's releases, a button clones the latest commit and compiles it on your PC with the project's own documented build command (needs Git, Rust and the Visual Studio C++ build tools). It asks for confirmation first, shows live progress and can be cancelled.
+- **All builds, best first**: the start screen shows the two best matches for your GPU, with match score, fps and a Verified badge; "More builds" lists every build for your PC and lets you use or add any of them.
 - **Any tracker build**: projects found in Discover can be added with one click, then installed from a release or built from source. The start screen shows the two best matches for your GPU.
 - **Discover**: reads the community tracker at [portwatch-vi.xyz](https://portwatch-vi.xyz), drops removed or archived projects, keeps the ones made for your GPU vendor and ranks them by reported fps, rendering, stability and verification. The figures are community reports that this launcher does not check.
 - **Live stats**: GPU load, VRAM, temperature, power and clocks (through `nvidia-smi`), CPU per thread, memory, and the CPU and memory use of a running build. Sampled once a second on your machine, nothing is sent anywhere.
