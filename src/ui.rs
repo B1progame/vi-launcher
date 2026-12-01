@@ -1,0 +1,444 @@
+use eframe::egui::{
+    self, epaint::Mesh, pos2, vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Id, Margin, Painter,
+    Rect, Response, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui,
+};
+
+pub const PINK: Color32 = Color32::from_rgb(255, 61, 139);
+pub const ORANGE: Color32 = Color32::from_rgb(255, 159, 67);
+pub const TEXT: Color32 = Color32::from_rgb(244, 240, 252);
+pub const MUTED: Color32 = Color32::from_rgb(165, 156, 190);
+pub const GOOD: Color32 = Color32::from_rgb(88, 224, 150);
+pub const WARN: Color32 = Color32::from_rgb(255, 196, 82);
+pub const BAD: Color32 = Color32::from_rgb(255, 98, 108);
+
+pub fn alpha(c: Color32, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
+}
+
+pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+}
+
+pub fn ease_out(k: f32) -> f32 {
+    1.0 - (1.0 - k.clamp(0.0, 1.0)).powi(3)
+}
+
+
+pub fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
+}
+
+pub fn black(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("black".into()))
+}
+
+/// Uses the Segoe UI family that ships with Windows; falls back to egui's default font.
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let dir = std::path::Path::new(r"C:\Windows\Fonts");
+    let mut load = |fonts: &mut egui::FontDefinitions, key: &str, files: &[&str]| -> bool {
+        for f in files {
+            if let Ok(bytes) = std::fs::read(dir.join(f)) {
+                fonts.font_data.insert(key.to_string(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+                return true;
+            }
+        }
+        false
+    };
+    let base = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut regular = base.clone();
+    if load(&mut fonts, "seg", &["segoeui.ttf"]) {
+        regular.insert(0, "seg".to_string());
+    }
+    let mut semi = base.clone();
+    if load(&mut fonts, "segb", &["seguisb.ttf", "segoeuib.ttf"]) {
+        semi.insert(0, "segb".to_string());
+    }
+    let mut heavy = semi.clone();
+    if load(&mut fonts, "segk", &["seguibl.ttf", "segoeuib.ttf"]) {
+        heavy.insert(0, "segk".to_string());
+    }
+    fonts.families.insert(FontFamily::Proportional, regular);
+    fonts.families.insert(FontFamily::Name("bold".into()), semi);
+    fonts.families.insert(FontFamily::Name("black".into()), heavy);
+    ctx.set_fonts(fonts);
+}
+
+pub struct Backgrounds {
+    pub textures: Vec<TextureHandle>,
+    pub splash: Option<TextureHandle>,
+}
+
+fn vgradient(p: &Painter, rect: Rect, stops: &[(f32, Color32)]) {
+    let mut m = Mesh::default();
+    for (i, (t, c)) in stops.iter().enumerate() {
+        let y = rect.top() + rect.height() * t;
+        m.colored_vertex(pos2(rect.left(), y), *c);
+        m.colored_vertex(pos2(rect.right(), y), *c);
+        if i > 0 {
+            let b = (i as u32 - 1) * 2;
+            m.add_triangle(b, b + 1, b + 2);
+            m.add_triangle(b + 1, b + 3, b + 2);
+        }
+    }
+    p.add(Shape::mesh(m));
+}
+
+fn hgradient(p: &Painter, rect: Rect, left: Color32, right: Color32) {
+    let mut m = Mesh::default();
+    m.colored_vertex(rect.left_top(), left);
+    m.colored_vertex(rect.right_top(), right);
+    m.colored_vertex(rect.right_bottom(), right);
+    m.colored_vertex(rect.left_bottom(), left);
+    m.add_triangle(0, 1, 2);
+    m.add_triangle(0, 2, 3);
+    p.add(Shape::mesh(m));
+}
+
+/// Procedural sunset scene used until real screenshots are dropped into assets/backgrounds.
+fn procedural(p: &Painter, r: Rect, t: f32) {
+    vgradient(
+        p,
+        r,
+        &[
+            (0.0, Color32::from_rgb(10, 8, 28)),
+            (0.45, Color32::from_rgb(58, 16, 84)),
+            (0.68, Color32::from_rgb(168, 36, 112)),
+            (0.80, Color32::from_rgb(255, 108, 84)),
+            (1.0, Color32::from_rgb(20, 8, 30)),
+        ],
+    );
+    // drifting glows
+    for i in 0..5 {
+        let f = i as f32;
+        let cx = r.left() + r.width() * (0.5 + 0.38 * (t * 0.07 + f * 1.7).sin());
+        let cy = r.top() + r.height() * (0.35 + 0.18 * (t * 0.05 + f * 2.3).cos());
+        let rad = 140.0 + 60.0 * (t * 0.2 + f).sin();
+        let col = if i % 2 == 0 { PINK } else { Color32::from_rgb(120, 70, 255) };
+        for k in 0..6 {
+            let kk = k as f32 / 6.0;
+            p.circle_filled(pos2(cx, cy), rad * (1.0 - kk * 0.8), alpha(col, 7));
+        }
+    }
+    // sun
+    let c = pos2(r.left() + r.width() * 0.62, r.top() + r.height() * 0.62);
+    let sr = r.height().min(r.width()) * 0.22;
+    for k in 0..8 {
+        p.circle_filled(c, sr * (1.5 - k as f32 * 0.06), alpha(ORANGE, 6));
+    }
+    p.circle_filled(c, sr, lerp_color(Color32::from_rgb(255, 214, 112), PINK, 0.25));
+    // sun stripes
+    let bg_c = Color32::from_rgb(168, 36, 112);
+    for i in 0..7 {
+        let y = c.y + sr * (0.05 + i as f32 * 0.14);
+        let h = 2.0 + i as f32 * 1.6;
+        let half = (sr * sr - (y - c.y).powi(2)).max(0.0).sqrt();
+        if half > 1.0 {
+            p.rect_filled(
+                Rect::from_min_size(pos2(c.x - half, y), vec2(half * 2.0, h)),
+                CornerRadius::ZERO,
+                bg_c,
+            );
+        }
+    }
+    // horizon + moving perspective grid
+    let hy = r.top() + r.height() * 0.80;
+    p.rect_filled(
+        Rect::from_min_max(pos2(r.left(), hy), r.right_bottom()),
+        CornerRadius::ZERO,
+        Color32::from_rgb(18, 6, 32),
+    );
+    let vp = pos2(r.center().x, hy);
+    for i in -14..=14 {
+        let x = r.center().x + i as f32 * r.width() * 0.12;
+        p.line_segment([vp, pos2(x, r.bottom())], Stroke::new(1.0, alpha(PINK, 70)));
+    }
+    let depth = r.bottom() - hy;
+    for i in 0..9 {
+        let k = ((i as f32 + (t * 0.35).fract()) / 9.0).powf(2.2);
+        let y = hy + depth * k;
+        p.line_segment(
+            [pos2(r.left(), y), pos2(r.right(), y)],
+            Stroke::new(1.0, alpha(PINK, (20.0 + 90.0 * k) as u8)),
+        );
+    }
+    // skyline silhouette
+    let mut x = r.left();
+    let mut s = 7u32;
+    while x < r.right() {
+        s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+        let w = 26.0 + (s >> 24) as f32 * 0.18;
+        let h = 20.0 + ((s >> 8) & 0xff) as f32 * 0.55;
+        p.rect_filled(
+            Rect::from_min_size(pos2(x, hy - h), vec2(w, h)),
+            CornerRadius::ZERO,
+            Color32::from_rgb(22, 8, 38),
+        );
+        x += w + 2.0;
+    }
+}
+
+pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse: Option<egui::Pos2>, focus: f32) {
+    let list: Vec<&TextureHandle> = if !bg.textures.is_empty() {
+        bg.textures.iter().collect()
+    } else if let Some(s) = &bg.splash {
+        vec![s]
+    } else {
+        vec![]
+    };
+    let photo = !list.is_empty();
+    if !photo {
+        procedural(p, full, t);
+    } else {
+        let n = list.len();
+        let slot = 12.0;
+        let idx = (t / slot) as usize % n;
+        let local = t % slot;
+        let par = mouse
+            .map(|m| (m - full.center()) / full.size() * -22.0)
+            .unwrap_or(vec2(0.0, 0.0));
+        let draw = |tex: &TextureHandle, local: f32, a: f32| {
+            let zoom = 1.08 + 0.06 * (local / slot) + 0.08 * focus;
+            let ts = tex.size_vec2();
+            let scale = (full.width() / ts.x).max(full.height() / ts.y) * zoom;
+            let size = ts * scale;
+            let max_shift = ((size.x - full.width()) / 2.0 - 26.0).max(0.0);
+            let shift = (full.width() * 0.14 * focus).min(max_shift);
+            let r = Rect::from_center_size(full.center() + par + vec2(shift, 0.0), size);
+            p.with_clip_rect(full).image(
+                tex.id(),
+                r,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::from_white_alpha((255.0 * a) as u8),
+            );
+        };
+        p.rect_filled(full, CornerRadius::ZERO, Color32::BLACK);
+        draw(list[idx], local, 1.0);
+        if n > 1 && local > slot - 1.4 {
+            draw(list[(idx + 1) % n], 0.0, (local - (slot - 1.4)) / 1.4);
+        }
+        // tint the photo into the launcher palette and dim it
+        p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(12, 5, 30, (205.0 - 140.0 * focus) as u8));
+    }
+    // readability overlays
+    hgradient(
+        p,
+        Rect::from_min_size(full.min, vec2(full.width() * (0.95 - 0.30 * focus), full.height())),
+        Color32::from_rgba_unmultiplied(8, 6, 18, if photo { 238 } else { 215 }),
+        Color32::from_rgba_unmultiplied(8, 6, 18, 0),
+    );
+    vgradient(
+        p,
+        full,
+        &[
+            (0.0, Color32::from_rgba_unmultiplied(6, 4, 14, 170)),
+            (0.22, Color32::from_rgba_unmultiplied(6, 4, 14, 0)),
+            (0.65, Color32::from_rgba_unmultiplied(6, 4, 14, 0)),
+            (1.0, Color32::from_rgba_unmultiplied(6, 4, 14, 215)),
+        ],
+    );
+}
+
+/// Slowly rising glowing dots.
+fn embers(p: &Painter, r: Rect, t: f32) {
+    for i in 0..38 {
+        let f = i as f32;
+        let seed = (f * 12.9898).sin() * 43758.547;
+        let sx = seed - seed.floor();
+        let sy = ((f * 7.233).sin() * 24634.635).fract().abs();
+        let speed = 0.012 + 0.03 * ((f * 3.7).sin().abs());
+        let y = 1.0 - ((sy + t * speed).fract());
+        let x = sx + 0.02 * (t * 0.6 + f).sin();
+        let tw = 0.5 + 0.5 * (t * 1.7 + f * 2.1).sin();
+        let col = if i % 3 == 0 { ORANGE } else { PINK };
+        let c = pos2(r.left() + r.width() * x, r.top() + r.height() * y);
+        let rad = 1.0 + 1.8 * ((f * 1.3).sin().abs());
+        p.circle_filled(c, rad * 4.0, alpha(col, (10.0 * tw) as u8));
+        p.circle_filled(c, rad, alpha(col, (70.0 + 120.0 * tw) as u8));
+    }
+}
+
+/// Draws a texture inside `rect` with rounded corners.
+pub fn rounded_image(ui: &Ui, tex: &TextureHandle, rect: Rect, radius: u8, tint: Color32) {
+    egui::Image::new(egui::load::SizedTexture::new(tex.id(), rect.size()))
+        .corner_radius(CornerRadius::same(radius))
+        .tint(tint)
+        .paint_at(ui, rect);
+}
+
+/// Crisp vector icons so no emoji fonts are needed. kind: 0 play, 1 download, 2 gauge, 3 gear
+pub fn nav_icon(p: &Painter, kind: u8, c: egui::Pos2, col: Color32) {
+    let s = Stroke::new(2.0, col);
+    match kind {
+        0 => {
+            p.add(Shape::convex_polygon(
+                vec![c + vec2(-5.0, -8.0), c + vec2(-5.0, 8.0), c + vec2(8.0, 0.0)],
+                col,
+                Stroke::NONE,
+            ));
+        }
+        1 => {
+            p.line_segment([c + vec2(0.0, -9.0), c + vec2(0.0, 3.0)], s);
+            p.line_segment([c + vec2(-5.5, -2.5), c + vec2(0.0, 3.5)], s);
+            p.line_segment([c + vec2(5.5, -2.5), c + vec2(0.0, 3.5)], s);
+            p.line_segment([c + vec2(-8.0, 8.0), c + vec2(8.0, 8.0)], s);
+        }
+        2 => {
+            let pts: Vec<egui::Pos2> = (0..=24)
+                .map(|i| {
+                    let a = (150.0 + 240.0 * i as f32 / 24.0).to_radians();
+                    c + vec2(a.cos(), a.sin()) * 10.0
+                })
+                .collect();
+            p.add(Shape::line(pts, s));
+            p.line_segment([c, c + vec2(5.0, -6.0)], s);
+            p.circle_filled(c, 2.0, col);
+        }
+        4 => {
+            for (i, h) in [7.0f32, 14.0, 10.0].iter().enumerate() {
+                let x = c.x - 7.0 + i as f32 * 7.0;
+                p.line_segment([pos2(x, c.y + 8.0), pos2(x, c.y + 8.0 - h)], Stroke::new(3.2, col));
+            }
+        }
+        _ => {
+            p.circle_stroke(c, 5.0, s);
+            for i in 0..8 {
+                let a = (i as f32 * 45.0).to_radians();
+                let d = vec2(a.cos(), a.sin());
+                p.line_segment([c + d * 7.5, c + d * 10.5], Stroke::new(2.6, col));
+            }
+        }
+    }
+}
+
+pub fn glass() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Color32::from_rgba_unmultiplied(14, 11, 28, 205))
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(26)))
+        .corner_radius(CornerRadius::same(16))
+        .inner_margin(Margin::same(18))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 8],
+            blur: 28,
+            spread: 0,
+            color: Color32::from_black_alpha(110),
+        })
+}
+
+pub fn label(ui: &mut Ui, text: &str, size: f32, color: Color32) {
+    ui.label(egui::RichText::new(text).size(size).color(color));
+}
+
+pub fn strong(ui: &mut Ui, text: &str, size: f32) {
+    ui.label(egui::RichText::new(text).font(bold(size)).color(TEXT));
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Primary,
+    Ghost,
+}
+
+pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(
+        size,
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    let id = Id::new(("btn", text, rect.min.x as i32, rect.min.y as i32));
+    let hov = ui.ctx().animate_bool_with_time(id, resp.hovered() && enabled, 0.14);
+    let down = resp.is_pointer_button_down_on() && enabled;
+    let p = ui.painter();
+    let r = rect.shrink(if down { 1.5 } else { -hov * 1.5 });
+    let rad = if kind == Kind::Primary { CornerRadius::same((r.height() / 2.0).min(255.0) as u8) } else { CornerRadius::same(10) };
+    match kind {
+        Kind::Primary => {
+            let (c0, c1) = if enabled {
+                (lerp_color(PINK, ORANGE, 0.25 * hov), lerp_color(PINK, ORANGE, 0.7 + 0.3 * hov))
+            } else {
+                (Color32::from_gray(66), Color32::from_gray(80))
+            };
+            if enabled {
+                for k in 1..6 {
+                    p.rect_filled(
+                        r.expand(k as f32 * (3.0 + 3.0 * hov)),
+                        CornerRadius::same((((r.height() / 2.0) + k as f32 * 3.0).min(255.0)) as u8),
+                        alpha(PINK, ((16.0 + 20.0 * hov) as u8) / k as u8),
+                    );
+                }
+            }
+            let rad_f = r.height() / 2.0;
+            p.circle_filled(pos2(r.left() + rad_f, r.center().y), rad_f, c0);
+            p.circle_filled(pos2(r.right() - rad_f, r.center().y), rad_f, c1);
+            hgradient(p, Rect::from_min_max(pos2(r.left() + rad_f, r.top()), pos2(r.right() - rad_f, r.bottom())), c0, c1);
+            // soft top highlight
+            p.rect_filled(
+                Rect::from_min_size(r.left_top() + vec2(rad_f, 2.0), vec2(r.width() - rad_f * 2.0, r.height() * 0.38)),
+                CornerRadius::same(10),
+                Color32::from_white_alpha(if enabled { 26 } else { 8 }),
+            );
+        }
+        Kind::Ghost => {
+            p.rect_filled(r, rad, Color32::from_white_alpha((14.0 + 30.0 * hov) as u8));
+            p.rect_stroke(r, rad, Stroke::new(1.0, Color32::from_white_alpha((40.0 + 60.0 * hov) as u8)), StrokeKind::Inside);
+        }
+    }
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        if kind == Kind::Primary { bold(17.0) } else { FontId::proportional(14.5) },
+        if enabled { Color32::WHITE } else { Color32::from_gray(150) },
+    );
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+pub fn chip(ui: &mut Ui, text: &str, color: Color32) {
+    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.0), color);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(24.0, 12.0), Sense::hover());
+    let rad = CornerRadius::same(8);
+    ui.painter().rect_filled(rect, rad, alpha(color, 28));
+    ui.painter().rect_stroke(rect, rad, Stroke::new(1.0, alpha(color, 90)), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+}
+
+pub fn progress_bar(ui: &mut Ui, id: Id, frac: f32, width: f32, t: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 10.0), Sense::hover());
+    let f = ui.ctx().animate_value_with_time(id, frac.clamp(0.0, 1.0), 0.25);
+    let rad = CornerRadius::same(5);
+    ui.painter().rect_filled(rect, rad, Color32::from_white_alpha(22));
+    let fill = Rect::from_min_size(rect.min, vec2((rect.width() * f).max(10.0), rect.height()));
+    ui.painter().rect_filled(fill, rad, lerp_color(PINK, ORANGE, f));
+    // shimmer
+    let sx = fill.left() + ((t * 0.9).fract()) * fill.width();
+    let sh = Rect::from_center_size(pos2(sx, fill.center().y), vec2(36.0, fill.height())).intersect(fill);
+    ui.painter().rect_filled(sh, rad, Color32::from_white_alpha(70));
+}
+
+/// Window button glyphs drawn with lines so no font is needed.
+pub fn caption_button(ui: &mut Ui, rect: Rect, kind: u8) -> Response {
+    let resp = ui.interact(rect, Id::new(("cap", kind)), Sense::click());
+    let hov = ui.ctx().animate_bool_with_time(Id::new(("caph", kind)), resp.hovered(), 0.12);
+    let p = ui.painter();
+    let hover_col = if kind == 2 { Color32::from_rgb(232, 64, 80) } else { Color32::from_white_alpha(40) };
+    p.rect_filled(rect, CornerRadius::ZERO, alpha(hover_col, (hov * 255.0) as u8));
+    let c = rect.center();
+    let s = Stroke::new(1.3, Color32::WHITE);
+    match kind {
+        0 => {
+            p.line_segment([c + vec2(-5.0, 0.0), c + vec2(5.0, 0.0)], s);
+        }
+        1 => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(10.0, 10.0)), CornerRadius::ZERO, s, StrokeKind::Middle);
+        }
+        _ => {
+            p.line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], s);
+            p.line_segment([c + vec2(-5.0, 5.0), c + vec2(5.0, -5.0)], s);
+        }
+    }
+    resp
+}

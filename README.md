@@ -1,0 +1,59 @@
+# GTA VI Launcher
+
+A desktop launcher, build manager and live performance monitor for community GTA VI compatibility layers on Windows. Written in Rust (egui).
+
+> **Unofficial community tool.** Not affiliated with, endorsed by or sponsored by Rockstar Games, Take-Two Interactive, Microsoft, Xbox, NVIDIA, AMD, or the authors of the projects it downloads. It contains **no game files, code or assets of any game**. You need your own legally obtained copy of the game. All trademarks and product names belong to their respective owners. Use at your own risk.
+
+## What it does
+
+- **Play**: choose a build, launch it, and see GPU, VRAM, CPU and memory use at a glance. The backdrop is read from `xbs_splash.png` in your own game folder at runtime and is never copied.
+- **Builds**: lists the releases of two third-party projects straight from GitHub and installs the one you pick.
+  - [Foxhound](https://github.com/readmet3xt-lab/foxhound)
+  - [VIctory NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)
+  - Each download is checked against the SHA-256 the publisher gives. A mismatch deletes the file. If no hash is published you are told. Nothing is started until you press Launch.
+  - Optional desktop shortcuts with each project's logo.
+- **Live stats**: GPU load, VRAM, temperature, power and clocks (through `nvidia-smi`), CPU per thread, memory, and the CPU and memory use of a running build. Sampled once a second on your machine, nothing is sent anywhere.
+- **Benchmark**: short CPU, memory and disk tests plus a system report, with an export that bundles the logs both projects ask for in bug reports.
+- **Self-update**: checks this repository's latest release and updates itself after verifying the SHA-256.
+
+## Install
+
+Download from the [latest release](https://github.com/B1progame/vi-launcher/releases/latest):
+
+| File | Use |
+| --- | --- |
+| `vi-launcher-setup.exe` | Installer (Inno Setup). Installs for the current user, no admin rights needed, so in-app updates work. |
+| `vi-launcher-windows-x64.exe` | Portable single file. This is also what the in-app updater downloads. |
+| `SHA256SUMS.txt` | Checksums of the files above. |
+
+The executables are not code-signed, so Windows SmartScreen may warn on first start ("More info", then "Run anyway"). You can verify the files against `SHA256SUMS.txt` or build them yourself.
+
+## Build from source
+
+Requires the Rust toolchain (edition 2024) on Windows.
+
+```powershell
+cargo build --release
+```
+
+The installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```powershell
+iscc /DAppVersion=1.0.0 installer\vi-launcher.iss
+```
+
+Releases are produced by GitHub Actions: bump `version` in `Cargo.toml`, then push a matching tag such as `v1.0.1`.
+
+## Privacy and safety
+
+- Network access is limited to the GitHub API and release downloads of the two projects above and of this repository's updates.
+- Your settings and downloaded builds live in `%LOCALAPPDATA%\GTA6-Launcher`.
+- The launcher only copies a file into your game folder if you press the explicit button for it on the Builds page.
+
+## Background pictures
+
+Put your own screenshots (jpg, png, webp) in `assets\backgrounds` next to the executable. They are not part of this repository.
+
+## License
+
+MIT, see [LICENSE](LICENSE). This license covers the launcher's own code and its logos only. It grants no rights to any game, trademark or third-party project.

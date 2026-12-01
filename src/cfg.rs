@@ -1,0 +1,62 @@
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, fs, path::PathBuf};
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Best {
+    pub single: f64,
+    pub multi: f64,
+    pub mem: f64,
+    pub disk_w: f64,
+    pub disk_r: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Config {
+    pub game_dir: String,
+    pub active_repo: String,
+    pub active_tag: HashMap<String, String>,
+    pub best: Best,
+}
+
+pub fn data_dir() -> PathBuf {
+    dirs::data_local_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("GTA6-Launcher")
+}
+
+fn config_path() -> PathBuf {
+    data_dir().join("config.json")
+}
+
+pub fn default_game_dir() -> String {
+    let candidates = [
+        r"D:\Game\GTA6.v1.0.2.1",
+        r"D:\Game\GTA6.Xbox.v1.0.2.1-CYBERLEEK",
+    ];
+    for c in candidates {
+        if PathBuf::from(c).is_dir() {
+            return c.to_string();
+        }
+    }
+    candidates[0].to_string()
+}
+
+impl Config {
+    pub fn load() -> Self {
+        let mut cfg: Config = fs::read_to_string(config_path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        if cfg.game_dir.is_empty() {
+            cfg.game_dir = default_game_dir();
+        }
+        cfg
+    }
+
+    pub fn save(&self) {
+        let _ = fs::create_dir_all(data_dir());
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(config_path(), s);
+        }
+    }
+}

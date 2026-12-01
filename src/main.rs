@@ -1,0 +1,1076 @@
+#![windows_subsystem = "windows"]
+
+mod cfg;
+mod net;
+mod sys;
+mod play;
+mod shell;
+mod stats;
+mod ui;
+
+use std::os::windows::process::CommandExt;
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    process::{Child, Command},
+    sync::mpsc::{channel, Receiver, Sender},
+};
+
+use cfg::Config;
+use eframe::egui::{
+    self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, Rect, Sense, Stroke, TextureHandle,
+    Ui, UiBuilder, ViewportCommand,
+};
+use net::{Release, Verify, REPOS};
+use sys::{BenchResult, SysReport};
+use ui::*;
+
+const LOGO_PNG: &[u8] = include_bytes!("../assets/logo_installer.png");
+const FORK_PNG: [&[u8]; 2] = [
+    include_bytes!("../assets/fork_foxhound.png"),
+    include_bytes!("../assets/fork_victory.png"),
+];
+const FORK_ICO: [&[u8]; 2] = [
+    include_bytes!("../assets/icons/foxhound.ico"),
+    include_bytes!("../assets/icons/victory-nvidia.ico"),
+];
+
+struct Logos {
+    launcher: TextureHandle,
+    forks: [TextureHandle; 2],
+    cover: TextureHandle,
+}
+
+fn tex(ctx: &egui::Context, name: &str, bytes: &[u8]) -> TextureHandle {
+    let img = image::load_from_memory(bytes).expect("embedded asset").to_rgba8();
+    let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+    ctx.load_texture(name, ci, egui::TextureOptions::LINEAR)
+}
+
+/// Reads the game's own splash and cover art (read-only) from the game folder.
+fn load_game_art(tx: Sender<Msg>, dir: String) {
+    std::thread::spawn(move || {
+        let d = PathBuf::from(dir);
+        let load = |name: &str| -> Option<egui::ColorImage> {
+            let img = image::open(d.join(name)).ok()?.to_rgba8();
+            Some(egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
+        };
+        if let Some(i) = load("xbs_splash.png") {
+            let _ = tx.send(Msg::Splash(i));
+        }
+        if let Some(i) = load("xbs_logo_480.png") {
+            let _ = tx.send(Msg::Cover(i));
+        }
+    });
+}
+
+fn launch_cwd(repo_id: &str, exe: &std::path::Path, game_dir: &str) -> PathBuf {
+    let g = PathBuf::from(game_dir);
+    if repo_id == "victory-nvidia" && g.is_dir() {
+        g
+    } else {
+        exe.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+    }
+}
+
+/// Desktop shortcut that carries the fork's own logo as its icon.
+fn make_shortcut(i: usize, tag: &str, game_dir: &str) -> Result<String, String> {
+    let repo = &REPOS[i];
+    let exe = net::find_exe(&net::build_dir(repo.id, tag), repo.exes).ok_or("Build is not installed")?;
+    let icons = cfg::data_dir().join("icons");
+    std::fs::create_dir_all(&icons).map_err(|e| e.to_string())?;
+    let ico = icons.join(format!("{}.ico", repo.id));
+    std::fs::write(&ico, FORK_ICO[i]).map_err(|e| e.to_string())?;
+    let desktop = dirs::desktop_dir().ok_or("No desktop folder")?;
+    let lnk = desktop.join(format!("{}.lnk", repo.title));
+    let cwd = launch_cwd(repo.id, &exe, game_dir);
+    let q = |p: &std::path::Path| p.to_string_lossy().replace("'", "''");
+    let script = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{}';$s.Description='{}';$s.Save()",
+        q(&lnk), q(&exe), q(&cwd), q(&ico), repo.title
+    );
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(format!("Shortcut \"{}\" created on the desktop", repo.title))
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+const TITLE_H: f32 = 40.0;
+const SIDE_W: f32 = 232.0;
+
+enum Msg {
+    Releases(usize, Result<Vec<Release>, String>),
+    Progress(usize, f32, String),
+    Installed(usize, String, Result<(bool, String), String>),
+    BenchProgress(f32, String),
+    BenchDone(BenchResult),
+    Sys(SysReport),
+    Image(egui::ColorImage),
+    Splash(egui::ColorImage),
+    Cover(egui::ColorImage),
+    Toast(String),
+    Stats(stats::Sample),
+    Update(Option<net::Update>),
+    UpdateProgress(f32),
+    UpdateDone,
+    UpdateFailed(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Play,
+    Stats,
+    Builds,
+    Bench,
+    Settings,
+}
+
+#[derive(Default)]
+struct BuildState {
+    releases: Vec<Release>,
+    installed: Vec<bool>,
+    loading: bool,
+    error: Option<String>,
+    sel: usize,
+    progress: Option<(f32, String)>,
+    verify: Option<(bool, String)>,
+}
+
+struct GameCheck {
+    dir_ok: bool,
+    exe: Option<String>,
+}
+
+struct App {
+    cfg: Config,
+    page: Page,
+    page_t0: f32,
+    builds: [BuildState; 2],
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    sys: Option<SysReport>,
+    bench: Option<BenchResult>,
+    bench_running: Option<(f32, String)>,
+    bg: Backgrounds,
+    logos: Logos,
+    stats: VecDeque<stats::Sample>,
+    update: Option<net::Update>,
+    updating: Option<f32>,
+    toasts: Vec<(String, f32)>,
+    child: Option<Child>,
+    game: GameCheck,
+    game_checked: f32,
+    now: f32,
+}
+
+fn check_game(dir: &str) -> GameCheck {
+    let p = PathBuf::from(dir);
+    let dir_ok = p.is_dir();
+    let mut exe = None;
+    if dir_ok {
+        if let Ok(rd) = std::fs::read_dir(&p) {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if n.to_lowercase().ends_with(".exe") {
+                    if n.eq_ignore_ascii_case("game_scarlett_master.exe") {
+                        exe = Some(n);
+                        break;
+                    }
+                    exe.get_or_insert(n);
+                }
+            }
+        }
+    }
+    GameCheck { dir_ok, exe }
+}
+
+fn background_dirs() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            v.push(d.join("assets").join("backgrounds"));
+        }
+    }
+    v.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets").join("backgrounds"));
+    v.push(cfg::data_dir().join("backgrounds"));
+    v
+}
+
+fn open_path(p: &std::path::Path) {
+    let _ = Command::new("explorer").arg(p).spawn();
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let mut v = egui::Visuals::dark();
+        v.panel_fill = Color32::TRANSPARENT;
+        v.window_fill = Color32::from_rgb(20, 16, 38);
+        v.override_text_color = Some(TEXT);
+        v.selection.bg_fill = alpha(PINK, 120);
+        v.widgets.inactive.bg_fill = Color32::from_white_alpha(18);
+        v.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(18);
+        v.widgets.hovered.bg_fill = Color32::from_white_alpha(36);
+        v.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(36);
+        v.extreme_bg_color = Color32::from_rgb(10, 8, 20);
+        cc.egui_ctx.set_visuals(v);
+        install_fonts(&cc.egui_ctx);
+
+        let (tx, rx) = channel();
+        let ctx = cc.egui_ctx.clone();
+
+        // releases for both repos
+        for i in 0..2 {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Releases(i, net::fetch_releases(&REPOS[i])));
+                ctx.request_repaint();
+            });
+        }
+        // system info
+        {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Sys(sys::collect()));
+            });
+        }
+        // background images
+        {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                for dir in background_dirs() {
+                    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+                        .map(|rd| {
+                            rd.flatten()
+                                .map(|e| e.path())
+                                .filter(|p| {
+                                    p.extension()
+                                        .and_then(|e| e.to_str())
+                                        .map(|e| matches!(e.to_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp"))
+                                        .unwrap_or(false)
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if files.is_empty() {
+                        continue;
+                    }
+                    files.sort();
+                    for f in files.into_iter().take(12) {
+                        if let Ok(img) = image::open(&f) {
+                            let img = img.resize(1920, 1080, image::imageops::FilterType::Triangle).to_rgba8();
+                            let size = [img.width() as usize, img.height() as usize];
+                            let _ = tx.send(Msg::Image(egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw())));
+                        }
+                    }
+                    break;
+                }
+            });
+        }
+
+        // live stats sampler and update check
+        {
+            let tx = tx.clone();
+            stats::spawn_sampler(move |s| {
+                let _ = tx.send(Msg::Stats(s));
+            });
+        }
+        {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                if let Ok(u) = net::check_update() {
+                    let _ = tx.send(Msg::Update(u));
+                }
+            });
+        }
+        if let Ok(e) = std::env::current_exe() {
+            let _ = std::fs::remove_file(e.with_extension("old"));
+        }
+
+        let cfg = Config::load();
+        let game = check_game(&cfg.game_dir);
+        let mut builds: [BuildState; 2] = Default::default();
+        for b in builds.iter_mut() {
+            b.loading = true;
+        }
+        let page = match std::env::var("GTA6_PAGE").as_deref() {
+            Ok("builds") => Page::Builds,
+            Ok("stats") => Page::Stats,
+            Ok("bench") => Page::Bench,
+            Ok("settings") => Page::Settings,
+            _ => Page::Play,
+        };
+        let auto_bench = std::env::var("GTA6_BENCH").is_ok();
+        load_game_art(tx.clone(), cfg.game_dir.clone());
+        let mut app = App {
+            cfg,
+            page,
+            page_t0: 0.0,
+            builds,
+            tx,
+            rx,
+            sys: None,
+            bench: None,
+            bench_running: None,
+            bg: Backgrounds { textures: Vec::new(), splash: None },
+            logos: Logos {
+                launcher: tex(&ctx, "logo", LOGO_PNG),
+                forks: [tex(&ctx, "fork0", FORK_PNG[0]), tex(&ctx, "fork1", FORK_PNG[1])],
+                cover: tex(&ctx, "cover", LOGO_PNG),
+            },
+            toasts: Vec::new(),
+            stats: VecDeque::new(),
+            update: None,
+            updating: None,
+            child: None,
+            game,
+            game_checked: 0.0,
+            now: 0.0,
+        };
+        if auto_bench {
+            app.start_bench();
+        }
+        app
+    }
+
+    fn toast(&mut self, s: impl Into<String>) {
+        self.toasts.push((s.into(), self.now));
+    }
+
+    fn refresh_installed(&mut self, i: usize) {
+        let b = &mut self.builds[i];
+        b.installed = b
+            .releases
+            .iter()
+            .map(|r| net::find_exe(&net::build_dir(REPOS[i].id, &r.tag), REPOS[i].exes).is_some())
+            .collect();
+    }
+
+    fn pump(&mut self, ctx: &egui::Context) {
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                Msg::Releases(i, r) => {
+                    self.builds[i].loading = false;
+                    match r {
+                        Ok(v) => {
+                            self.builds[i].releases = v;
+                            self.builds[i].error = None;
+                            // select the installed-active tag, else the newest
+                            if let Some(tag) = self.cfg.active_tag.get(REPOS[i].id) {
+                                if let Some(p) = self.builds[i].releases.iter().position(|r| &r.tag == tag) {
+                                    self.builds[i].sel = p;
+                                }
+                            }
+                            self.refresh_installed(i);
+                        }
+                        Err(e) => self.builds[i].error = Some(e),
+                    }
+                }
+                Msg::Progress(i, f, s) => self.builds[i].progress = Some((f, s)),
+                Msg::Installed(i, tag, res) => {
+                    self.builds[i].progress = None;
+                    match res {
+                        Ok((verified, hash)) => {
+                            self.builds[i].verify = Some((verified, hash));
+                            self.cfg.active_tag.insert(REPOS[i].id.into(), tag.clone());
+                            if self.cfg.active_repo.is_empty() {
+                                self.cfg.active_repo = REPOS[i].id.into();
+                            }
+                            self.cfg.save();
+                            self.refresh_installed(i);
+                            self.toast(format!("{} {} installed", REPOS[i].title, tag));
+                        }
+                        Err(e) => {
+                            self.builds[i].error = Some(e.clone());
+                            self.toast(format!("Install failed: {}", e.lines().next().unwrap_or("")));
+                        }
+                    }
+                }
+                Msg::BenchProgress(f, s) => self.bench_running = Some((f, s)),
+                Msg::BenchDone(r) => {
+                    self.bench_running = None;
+                    let b = &mut self.cfg.best;
+                    b.single = b.single.max(r.single);
+                    b.multi = b.multi.max(r.multi);
+                    b.mem = b.mem.max(r.mem);
+                    b.disk_w = b.disk_w.max(r.disk_w);
+                    b.disk_r = b.disk_r.max(r.disk_r);
+                    self.cfg.save();
+                    self.bench = Some(r);
+                    self.toast("Benchmark finished");
+                }
+                Msg::Sys(s) => self.sys = Some(s),
+                Msg::Image(img) => {
+                    let n = self.bg.textures.len();
+                    self.bg.textures.push(ctx.load_texture(format!("bg{n}"), img, egui::TextureOptions::LINEAR));
+                }
+                Msg::Splash(img) => self.bg.splash = Some(ctx.load_texture("splash", img, egui::TextureOptions::LINEAR)),
+                Msg::Cover(img) => self.logos.cover = ctx.load_texture("cover_game", img, egui::TextureOptions::LINEAR),
+                Msg::Stats(s) => {
+                    self.stats.push_back(s);
+                    while self.stats.len() > 120 {
+                        self.stats.pop_front();
+                    }
+                }
+                Msg::Update(u) => self.update = u,
+                Msg::UpdateProgress(f) => self.updating = Some(f),
+                Msg::UpdateDone => std::process::exit(0),
+                Msg::UpdateFailed(e) => {
+                    self.updating = None;
+                    self.toast(format!("Update failed: {e}"));
+                }
+                Msg::Toast(s) => self.toast(s),
+            }
+        }
+    }
+
+    fn active(&self) -> Option<(usize, String)> {
+        let i = REPOS.iter().position(|r| r.id == self.cfg.active_repo)?;
+        let tag = self.cfg.active_tag.get(REPOS[i].id)?.clone();
+        net::find_exe(&net::build_dir(REPOS[i].id, &tag), REPOS[i].exes)?;
+        Some((i, tag))
+    }
+
+    fn running(&mut self) -> bool {
+        if let Some(c) = self.child.as_mut() {
+            match c.try_wait() {
+                Ok(None) => return true,
+                _ => self.child = None,
+            }
+        }
+        false
+    }
+
+    fn launch(&mut self) {
+        let Some((i, tag)) = self.active() else {
+            self.toast("Install a build first");
+            return;
+        };
+        let repo = &REPOS[i];
+        let Some(exe) = net::find_exe(&net::build_dir(repo.id, &tag), repo.exes) else {
+            self.toast("Build files are missing, reinstall it");
+            return;
+        };
+        let cwd = launch_cwd(repo.id, &exe, &self.cfg.game_dir);
+        match Command::new(&exe).current_dir(cwd).spawn() {
+            Ok(c) => {
+                self.child = Some(c);
+                self.toast(format!("Started {} {}", repo.title, tag));
+            }
+            Err(e) => self.toast(format!("Could not start: {e}")),
+        }
+    }
+
+    fn start_install(&mut self, i: usize) {
+        let Some(rel) = self.builds[i].releases.get(self.builds[i].sel).cloned() else { return };
+        if self.builds[i].progress.is_some() {
+            return;
+        }
+        self.builds[i].progress = Some((0.0, "Starting".into()));
+        self.builds[i].error = None;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let r = net::install(&REPOS[i], &rel, |f, s| {
+                let _ = tx.send(Msg::Progress(i, f, s.to_string()));
+            })
+            .map(|(_, v)| match v {
+                Verify::Verified(h) => (true, h),
+                Verify::NotPublished(h) => (false, h),
+            });
+            let _ = tx.send(Msg::Installed(i, rel.tag.clone(), r));
+        });
+    }
+
+    fn copy_victory_to_game(&mut self) {
+        let Some(tag) = self.cfg.active_tag.get("victory-nvidia").cloned() else {
+            self.toast("Install VIctory NVIDIA first");
+            return;
+        };
+        let Some(src) = net::find_exe(&net::build_dir("victory-nvidia", &tag), &["victory.exe"]) else {
+            self.toast("victory.exe not found");
+            return;
+        };
+        let game = PathBuf::from(&self.cfg.game_dir);
+        if !game.join("game_scarlett_master.exe").is_file() {
+            self.toast("game_scarlett_master.exe not found in the game folder");
+            return;
+        }
+        match std::fs::copy(&src, game.join("victory.exe")) {
+            Ok(_) => self.toast("victory.exe copied next to the game executable"),
+            Err(e) => self.toast(format!("Copy failed: {e}")),
+        }
+    }
+
+    fn start_update(&mut self) {
+        let Some(u) = self.update.clone() else { return };
+        self.updating = Some(0.0);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let r = net::apply_update(&u, |f| {
+                let _ = tx.send(Msg::UpdateProgress(f));
+            });
+            let _ = tx.send(match r {
+                Ok(()) => Msg::UpdateDone,
+                Err(e) => Msg::UpdateFailed(e),
+            });
+        });
+    }
+
+    fn start_bench(&mut self) {
+        if self.bench_running.is_some() {
+            return;
+        }
+        self.bench_running = Some((0.0, "Starting".into()));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let r = sys::run_benchmark(|f, s| {
+                let _ = tx.send(Msg::BenchProgress(f, s.to_string()));
+            });
+            let _ = tx.send(Msg::BenchDone(r));
+        });
+    }
+
+    fn report(&self) -> String {
+        let mut s = String::new();
+        s.push_str("GTA6 Launcher system report\n===========================\n");
+        if let Some(r) = &self.sys {
+            s.push_str(&format!("Windows : {}\nCPU     : {} ({} cores / {} threads)\nRAM     : {:.1} GB\n", r.os, r.cpu, r.cores_physical, r.cores_logical, r.ram_gb));
+            for g in &r.gpus {
+                s.push_str(&format!("GPU     : {} | {} MB VRAM | driver {}\n", g.name, g.vram_mb, g.driver));
+            }
+            s.push_str(&format!("Frame generation: {}\n", sys::frame_gen_note(r.gpus.first())));
+        }
+        s.push_str("\nBuilds\n------\n");
+        for (i, r) in REPOS.iter().enumerate() {
+            let tag = self.cfg.active_tag.get(r.id).map(String::as_str).unwrap_or("not installed");
+            s.push_str(&format!("{:<16}: {}  ({}/{})\n", r.title, tag, r.owner, r.repo));
+            let _ = i;
+        }
+        s.push_str(&format!("\nGame folder: {}\n", self.cfg.game_dir));
+        if let Some(b) = &self.bench {
+            s.push_str(&format!(
+                "\nBenchmark\n---------\nCPU single : {:.1} Mops/s\nCPU multi  : {:.1} Mops/s ({} threads)\nMemory copy: {:.1} GB/s\nDisk write : {:.0} MB/s\nDisk read  : {:.0} MB/s (may be cached)\n",
+                b.single, b.multi, b.threads, b.mem, b.disk_w, b.disk_r
+            ));
+        }
+        s
+    }
+
+    // ---------------------------------------------------------------- chrome
+
+    fn titlebar(&mut self, ui: &mut Ui, rect: Rect) {
+        let ctx = ui.ctx().clone();
+        let drag = ui.interact(rect, Id::new("titlebar"), Sense::click_and_drag());
+        if drag.drag_started() {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        if drag.double_clicked() {
+            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
+        }
+        ui.painter().rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(6, 4, 14, 150));
+        ui.painter().text(
+            rect.left_center() + vec2(16.0, 0.0),
+            Align2::LEFT_CENTER,
+            "GTA VI  LAUNCHER",
+            FontId::proportional(12.0),
+            MUTED,
+        );
+        let bw = 46.0;
+        let mk = |n: f32| Rect::from_min_size(pos2(rect.right() - bw * n, rect.top()), vec2(bw, rect.height()));
+        if caption_button(ui, mk(3.0), 0).clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+        if caption_button(ui, mk(2.0), 1).clicked() {
+            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
+        }
+        if caption_button(ui, mk(1.0), 2).clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    // ----------------------------------------------------------------- pages
+
+    fn page_builds(&mut self, ui: &mut Ui, t: f32) {
+        strong(ui, "Builds", 30.0);
+        label(ui, "Both forks are fetched from their GitHub releases. Files are checked against the published SHA-256 and nothing is started automatically.", 14.0, MUTED);
+        ui.add_space(14.0);
+        let mut install: Option<usize> = None;
+        let mut refresh: Option<usize> = None;
+        let mut activate: Option<(usize, String)> = None;
+        let mut copy_game = false;
+        let mut shortcut: Option<(usize, String)> = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for i in 0..2 {
+                let repo = &REPOS[i];
+                let b = &mut self.builds[i];
+                glass().show(ui, |ui| {
+                    ui.set_width(ui.available_width() - 4.0);
+                    ui.horizontal(|ui| {
+                        let (lr, _) = ui.allocate_exact_size(vec2(62.0, 62.0), Sense::hover());
+                        rounded_image(ui, &self.logos.forks[i], lr, 15, Color32::WHITE);
+                        ui.vertical(|ui| {
+                            strong(ui, repo.title, 22.0);
+                            label(ui, repo.tagline, 13.0, MUTED);
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if button(ui, "GitHub", vec2(90.0, 32.0), Kind::Ghost, true).clicked() {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/{}", repo.owner, repo.repo)));
+                            }
+                            if button(ui, "Refresh", vec2(90.0, 32.0), Kind::Ghost, !b.loading).clicked() {
+                                refresh = Some(i);
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+
+                    if b.loading {
+                        label(ui, "Loading releases...", 14.0, MUTED);
+                    } else if b.releases.is_empty() {
+                        label(ui, b.error.as_deref().unwrap_or("No releases found"), 13.0, BAD);
+                    } else {
+                        let sel_txt = |b: &BuildState, k: usize| {
+                            let r = &b.releases[k];
+                            format!("{}   ·   {}{}{}", r.tag, r.published, if r.prerelease { "   (pre-release)" } else { "" }, if b.installed.get(k).copied().unwrap_or(false) { "   (installed)" } else { "" })
+                        };
+                        let mut sel = b.sel.min(b.releases.len() - 1);
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt(("rel", i))
+                                .width(430.0)
+                                .selected_text(sel_txt(b, sel))
+                                .show_ui(ui, |ui| {
+                                    for k in 0..b.releases.len() {
+                                        ui.selectable_value(&mut sel, k, sel_txt(b, k));
+                                    }
+                                });
+                        });
+                        b.sel = sel;
+                        let rel = &b.releases[sel];
+                        ui.add_space(8.0);
+                        match &rel.asset {
+                            Some(a) => {
+                                label(ui, &format!("{}  ·  {:.1} MB", a.name, a.size as f64 / 1e6), 13.0, TEXT);
+                                ui.horizontal_wrapped(|ui| match net::published_hash(rel) {
+                                    Some(h) => chip(ui, &format!("SHA-256 published  {}...", &h[..12]), GOOD),
+                                    None => chip(ui, "No published SHA-256 for this file", WARN),
+                                });
+                            }
+                            None => label(ui, "This release has no downloadable file", 13.0, BAD),
+                        }
+                        ui.add_space(10.0);
+
+                        let installed = b.installed.get(sel).copied().unwrap_or(false);
+                        let is_active = self.cfg.active_tag.get(repo.id) == Some(&rel.tag) && installed;
+                        if let Some((f, s)) = &b.progress {
+                            progress_bar(ui, Id::new(("pb", i)), *f, 430.0, t);
+                            label(ui, s, 13.0, MUTED);
+                        } else {
+                            ui.horizontal(|ui| {
+                                let txt = if installed { "Reinstall" } else { "Download & install" };
+                                if button(ui, txt, vec2(190.0, 40.0), Kind::Primary, rel.asset.is_some()).clicked() {
+                                    install = Some(i);
+                                }
+                                if installed && !is_active && button(ui, "Use this build", vec2(150.0, 40.0), Kind::Ghost, true).clicked() {
+                                    activate = Some((i, rel.tag.clone()));
+                                }
+                                if installed && button(ui, "Open folder", vec2(130.0, 40.0), Kind::Ghost, true).clicked() {
+                                    open_path(&net::build_dir(repo.id, &rel.tag));
+                                }
+                                if installed && button(ui, "Desktop shortcut", vec2(160.0, 40.0), Kind::Ghost, true).clicked() {
+                                    shortcut = Some((i, rel.tag.clone()));
+                                }
+                                if is_active {
+                                    chip(ui, "Active", GOOD);
+                                }
+                            });
+                            if installed && repo.id == "victory-nvidia" {
+                                ui.add_space(6.0);
+                                if button(ui, "Copy victory.exe next to the game exe", vec2(300.0, 34.0), Kind::Ghost, true).clicked() {
+                                    copy_game = true;
+                                }
+                                label(ui, "That is the setup its README describes. Only this button touches the game folder.", 12.0, MUTED);
+                            }
+                        }
+                        if let Some((ok, h)) = &b.verify {
+                            ui.add_space(6.0);
+                            if *ok {
+                                chip(ui, "Last install: SHA-256 verified", GOOD);
+                            } else {
+                                chip(ui, &format!("Last install: no published hash, got {}...", &h[..12]), WARN);
+                            }
+                        }
+                        if let Some(e) = &b.error {
+                            ui.add_space(6.0);
+                            label(ui, e, 13.0, BAD);
+                        }
+                    }
+                });
+                ui.add_space(14.0);
+            }
+        });
+        if let Some(i) = install {
+            self.start_install(i);
+        }
+        if let Some(i) = refresh {
+            self.builds[i].loading = true;
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Releases(i, net::fetch_releases(&REPOS[i])));
+            });
+        }
+        if let Some((i, tag)) = activate {
+            self.cfg.active_tag.insert(REPOS[i].id.into(), tag);
+            self.cfg.active_repo = REPOS[i].id.into();
+            self.cfg.save();
+        }
+        if copy_game {
+            self.copy_victory_to_game();
+        }
+        if let Some((i, tag)) = shortcut {
+            match make_shortcut(i, &tag, &self.cfg.game_dir) {
+                Ok(m) => self.toast(m),
+                Err(e) => self.toast(format!("Shortcut failed: {e}")),
+            }
+        }
+    }
+
+    fn tile(&self, ui: &mut Ui, w: f32, name: &str, unit: &str, value: Option<f64>, best: f64, dec: usize) {
+        let (rect, _) = ui.allocate_exact_size(vec2(w, 118.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::same(14), Color32::from_rgba_unmultiplied(14, 11, 28, 205));
+        p.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, Color32::from_white_alpha(26)), egui::StrokeKind::Inside);
+        p.text(rect.left_top() + vec2(14.0, 12.0), Align2::LEFT_TOP, name, FontId::proportional(13.0), MUTED);
+        let shown = ui.ctx().animate_value_with_time(Id::new(("tile", name)), value.unwrap_or(0.0) as f32, 0.9);
+        let txt = if value.is_some() { format!("{:.*}", dec, shown) } else { "-".into() };
+        p.text(rect.left_top() + vec2(14.0, 34.0), Align2::LEFT_TOP, txt, FontId::proportional(30.0), TEXT);
+        p.text(rect.left_top() + vec2(14.0, 72.0), Align2::LEFT_TOP, unit, FontId::proportional(12.0), MUTED);
+        let frac = if best > 0.0 { (shown as f64 / best).clamp(0.0, 1.0) as f32 } else { 0.0 };
+        let bar = Rect::from_min_size(rect.left_bottom() + vec2(14.0, -16.0), vec2(rect.width() - 28.0, 6.0));
+        p.rect_filled(bar, CornerRadius::same(3), Color32::from_white_alpha(22));
+        p.rect_filled(
+            Rect::from_min_size(bar.min, vec2((bar.width() * frac).max(6.0), bar.height())),
+            CornerRadius::same(3),
+            lerp_color(PINK, ORANGE, frac),
+        );
+    }
+
+    fn page_bench(&mut self, ui: &mut Ui, t: f32) {
+        strong(ui, "Benchmark", 30.0);
+        label(ui, "Quick CPU, memory and disk tests, plus the system details the forks ask for in bug reports.", 14.0, MUTED);
+        ui.add_space(14.0);
+        let mut start = false;
+        let mut copy = false;
+        let mut save = false;
+        let mut export = false;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                match &self.bench_running {
+                    Some((f, s)) => {
+                        ui.vertical(|ui| {
+                            progress_bar(ui, Id::new("bench_pb"), *f, 420.0, t);
+                            label(ui, s, 13.0, MUTED);
+                        });
+                    }
+                    None => {
+                        if button(ui, "Run benchmark", vec2(210.0, 46.0), Kind::Primary, true).clicked() {
+                            start = true;
+                        }
+                        label(ui, "Takes about 15 seconds. Close other apps for clean numbers.", 13.0, MUTED);
+                    }
+                }
+            });
+            ui.add_space(14.0);
+            let gap = 12.0;
+            let tw = (ui.available_width() - gap * 4.0 - 6.0) / 5.0;
+            let b = self.bench.clone();
+            let best = self.cfg.best.clone();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                self.tile(ui, tw, "CPU single-thread", "Mops/s", b.as_ref().map(|b| b.single), best.single, 1);
+                self.tile(ui, tw, "CPU multi-thread", "Mops/s", b.as_ref().map(|b| b.multi), best.multi, 1);
+                self.tile(ui, tw, "Memory copy", "GB/s", b.as_ref().map(|b| b.mem), best.mem, 1);
+                self.tile(ui, tw, "Disk write", "MB/s", b.as_ref().map(|b| b.disk_w), best.disk_w, 0);
+                self.tile(ui, tw, "Disk read", "MB/s (may be cached)", b.as_ref().map(|b| b.disk_r), best.disk_r, 0);
+            });
+            label(ui, "Bars compare against your own best run on this PC.", 12.0, MUTED);
+            ui.add_space(14.0);
+            glass().show(ui, |ui| {
+                ui.set_width(ui.available_width() - 4.0);
+                strong(ui, "System", 18.0);
+                ui.add_space(6.0);
+                match &self.sys {
+                    None => label(ui, "Reading system information...", 13.0, MUTED),
+                    Some(s) => {
+                        let row = |ui: &mut Ui, k: &str, v: &str| {
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui(vec2(110.0, 18.0), |ui| label(ui, k, 13.0, MUTED));
+                                label(ui, v, 13.0, TEXT);
+                            });
+                        };
+                        row(ui, "Windows", &s.os);
+                        row(ui, "CPU", &format!("{}  ({} cores / {} threads)", s.cpu, s.cores_physical, s.cores_logical));
+                        row(ui, "RAM", &format!("{:.1} GB", s.ram_gb));
+                        for g in &s.gpus {
+                            row(ui, "GPU", &format!("{}  ·  {:.1} GB  ·  driver {}", g.name, g.vram_mb as f64 / 1024.0, g.driver));
+                        }
+                        row(ui, "Frame gen", &sys::frame_gen_note(s.gpus.first()));
+                    }
+                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if button(ui, "Copy report", vec2(140.0, 38.0), Kind::Ghost, true).clicked() {
+                        copy = true;
+                    }
+                    if button(ui, "Save report", vec2(140.0, 38.0), Kind::Ghost, true).clicked() {
+                        save = true;
+                    }
+                    if button(ui, "Export bug-report zip", vec2(210.0, 38.0), Kind::Primary, true).clicked() {
+                        export = true;
+                    }
+                });
+                label(ui, "The zip holds the report, the two newest VIctory play logs and its crash log, which is what both forks ask for.", 12.0, MUTED);
+            });
+        });
+        if start {
+            self.start_bench();
+        }
+        if copy {
+            ui.ctx().copy_text(self.report());
+            self.toast("Report copied to clipboard");
+        }
+        if save {
+            let p = cfg::data_dir().join("system-report.txt");
+            let _ = std::fs::create_dir_all(cfg::data_dir());
+            match std::fs::write(&p, self.report()) {
+                Ok(_) => {
+                    open_path(&cfg::data_dir());
+                    self.toast("Report saved");
+                }
+                Err(e) => self.toast(format!("Save failed: {e}")),
+            }
+        }
+        if export {
+            match sys::export_diagnostics(&self.report()) {
+                Ok(p) => {
+                    let _ = Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
+                    self.toast("Bug-report zip created");
+                }
+                Err(e) => self.toast(format!("Export failed: {e}")),
+            }
+        }
+    }
+
+    fn page_settings(&mut self, ui: &mut Ui) {
+        strong(ui, "Settings", 30.0);
+        ui.add_space(14.0);
+        let mut changed = false;
+        let mut check = false;
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "Game folder", 18.0);
+            label(ui, "The folder that holds the game's .exe. Used as the working folder for VIctory NVIDIA.", 13.0, MUTED);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut self.cfg.game_dir).desired_width(520.0).font(FontId::proportional(14.0)));
+                if r.changed() {
+                    changed = true;
+                }
+                if button(ui, "Browse", vec2(110.0, 34.0), Kind::Ghost, true).clicked() {
+                    if let Some(p) = rfd::FileDialog::new().set_directory(&self.cfg.game_dir).pick_folder() {
+                        self.cfg.game_dir = p.to_string_lossy().to_string();
+                        changed = true;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if self.game.dir_ok { chip(ui, "Folder found", GOOD) } else { chip(ui, "Folder not found", BAD) }
+                if let Some(e) = &self.game.exe {
+                    chip(ui, e, GOOD);
+                }
+            });
+        });
+        ui.add_space(14.0);
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "Background pictures", 18.0);
+            label(ui, "Drop your own screenshots (jpg, png, webp) into the folder below. They fade through slowly behind the launcher. Without them you get the animated sunset scene.", 13.0, MUTED);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if button(ui, "Open pictures folder", vec2(200.0, 36.0), Kind::Ghost, true).clicked() {
+                    let dirs = background_dirs();
+                    let dir = dirs.iter().find(|d| d.is_dir()).cloned().unwrap_or_else(|| dirs[2].clone());
+                    let _ = std::fs::create_dir_all(&dir);
+                    open_path(&dir);
+                }
+                if button(ui, "Open data folder", vec2(170.0, 36.0), Kind::Ghost, true).clicked() {
+                    let _ = std::fs::create_dir_all(cfg::data_dir());
+                    open_path(&cfg::data_dir());
+                }
+            });
+            label(ui, "Restart the launcher after adding pictures.", 12.0, MUTED);
+        });
+        ui.add_space(14.0);
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "How downloads are handled", 18.0);
+            ui.add_space(4.0);
+            for line in [
+                "Downloads come only from the two GitHub repositories listed on the Builds page.",
+                "A file is deleted if its SHA-256 differs from the one the publisher gives.",
+                "When no hash is published you are told, and nothing is run until you press Launch.",
+                "The builds are unsigned, so Windows SmartScreen may warn on first start.",
+            ] {
+                label(ui, &format!("•  {line}"), 13.0, MUTED);
+            }
+        });
+        ui.add_space(14.0);
+        glass().show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            strong(ui, "About", 18.0);
+            ui.add_space(4.0);
+            label(ui, &format!("GTA VI Launcher {}  ·  unofficial community tool", env!("CARGO_PKG_VERSION")), 13.0, TEXT);
+            label(ui, "Not affiliated with or endorsed by Rockstar Games, Take-Two, Microsoft, NVIDIA, AMD or the authors of the projects it downloads. It contains no game files. You need your own legally obtained copy.", 12.5, MUTED);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if button(ui, "Check for updates", vec2(180.0, 36.0), Kind::Ghost, true).clicked() {
+                    check = true;
+                }
+                if button(ui, "Project page", vec2(150.0, 36.0), Kind::Ghost, true).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/{}", net::UPDATE_OWNER, net::UPDATE_REPO)));
+                }
+            });
+        });
+        if check {
+            let tx = self.tx.clone();
+            self.toast("Checking for updates");
+            std::thread::spawn(move || match net::check_update() {
+                Ok(Some(u)) => {
+                    let _ = tx.send(Msg::Update(Some(u)));
+                }
+                Ok(None) => {
+                    let _ = tx.send(Msg::Toast("You are on the latest version".into()));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::Toast(format!("Update check failed: {e}")));
+                }
+            });
+        }
+        if changed {
+            load_game_art(self.tx.clone(), self.cfg.game_dir.clone());
+            self.game = check_game(&self.cfg.game_dir);
+            self.cfg.save();
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let t = ctx.input(|i| i.time) as f32;
+        self.now = t;
+        self.pump(&ctx);
+        if t - self.game_checked > 2.0 {
+            self.game = check_game(&self.cfg.game_dir);
+            self.game_checked = t;
+        }
+
+        let full = ctx.content_rect();
+        let mouse = ctx.input(|i| i.pointer.hover_pos());
+        let focus = ctx.animate_value_with_time(Id::new("bg_focus"), if self.page == Page::Play { 1.0 } else { 0.0 }, 0.7);
+        paint_background(ui.painter(), full, t, &self.bg, mouse, focus);
+
+        let title = Rect::from_min_size(full.min, vec2(full.width(), TITLE_H));
+        let side = Rect::from_min_max(pos2(full.left(), full.top() + TITLE_H), pos2(full.left() + SIDE_W, full.bottom()));
+        let content = Rect::from_min_max(pos2(full.left() + SIDE_W + 30.0, full.top() + TITLE_H + 14.0), pos2(full.right() - 30.0, full.bottom() - 16.0));
+
+        self.sidebar(ui, side, t);
+
+        // page transition: fade + slide
+        let k = ease_out((t - self.page_t0) / 0.38);
+        let shifted = content.translate(vec2(0.0, (1.0 - k) * 22.0));
+        let page = self.page;
+        ui.scope_builder(UiBuilder::new().max_rect(shifted), |ui| {
+            ui.set_clip_rect(content.expand2(vec2(30.0, 0.0)));
+            ui.multiply_opacity(k);
+            match page {
+                Page::Play => self.page_play(ui, t),
+                Page::Stats => self.page_stats(ui, t),
+                Page::Builds => self.page_builds(ui, t),
+                Page::Bench => self.page_bench(ui, t),
+                Page::Settings => self.page_settings(ui),
+            }
+        });
+
+        self.titlebar(ui, title);
+
+        // toasts
+        self.toasts.retain(|(_, t0)| t - *t0 < 4.5);
+        for (n, (msg, t0)) in self.toasts.iter().rev().take(3).enumerate() {
+            let age = t - *t0;
+            let a = ease_out(age / 0.3) * (1.0 - ease_out((age - 3.8) / 0.7));
+            let galley = ui.painter().layout_no_wrap(msg.clone(), FontId::proportional(14.0), TEXT);
+            let size = galley.size() + vec2(36.0, 22.0);
+            let r = Rect::from_min_size(
+                pos2(full.right() - size.x - 24.0, full.bottom() - 24.0 - size.y - n as f32 * (size.y + 8.0) + (1.0 - a) * 16.0),
+                size,
+            );
+            let fa = (a * 255.0) as u8;
+            ui.painter().rect_filled(r, CornerRadius::same(12), Color32::from_rgba_unmultiplied(24, 18, 46, (fa as f32 * 0.96) as u8));
+            ui.painter().rect_stroke(r, CornerRadius::same(12), Stroke::new(1.0, alpha(PINK, fa / 2)), egui::StrokeKind::Inside);
+            ui.painter().galley(r.min + vec2(18.0, 11.0), galley, Color32::from_white_alpha(fa));
+        }
+
+        // intro: logo scales in, a line loads, then the screen fades away
+        if t < 2.6 {
+            let fade = 1.0 - ease_out((t - 1.7) / 0.9);
+            if fade > 0.0 {
+                let p = ui.painter();
+                p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(8, 5, 20, (255.0 * fade) as u8));
+                let kin = ease_out(t / 0.8);
+                let side = 132.0 * (0.78 + 0.22 * kin);
+                let lr = Rect::from_center_size(full.center() - vec2(0.0, 24.0), vec2(side, side));
+                for k in 1..6u8 {
+                    p.rect_filled(lr.expand(k as f32 * 6.0), CornerRadius::same(30 + k * 6), alpha(PINK, ((14.0 * kin * fade) as u8) / k + 1));
+                }
+                rounded_image(ui, &self.logos.launcher, lr, 28, Color32::from_white_alpha((255.0 * kin * fade) as u8));
+                let bw = 190.0;
+                let bar = Rect::from_center_size(full.center() + vec2(0.0, 110.0), vec2(bw, 4.0));
+                p.rect_filled(bar, CornerRadius::same(2), Color32::from_white_alpha((28.0 * fade) as u8));
+                let prog = ease_out((t / 1.7).clamp(0.0, 1.0));
+                p.rect_filled(Rect::from_min_size(bar.min, vec2(bw * prog, 4.0)), CornerRadius::same(2), alpha(lerp_color(PINK, ORANGE, prog), (255.0 * fade) as u8));
+                p.text(full.center() + vec2(0.0, 84.0), Align2::CENTER_CENTER, "G T A   V I   L A U N C H E R", bold(12.0), alpha(MUTED, (255.0 * fade) as u8));
+            }
+        }
+
+        ctx.request_repaint();
+    }
+
+    fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {
+        [0.03, 0.02, 0.07, 1.0]
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let mut vp = egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 780.0])
+            .with_min_inner_size([1040.0, 660.0])
+            .with_decorations(false)
+            .with_icon(std::sync::Arc::new({
+                let img = image::load_from_memory(LOGO_PNG).expect("logo").to_rgba8();
+                egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() }
+            }))
+            .with_title("GTA VI Launcher");
+    if std::env::var("GTA6_TOP").is_ok() {
+        vp = vp.with_always_on_top();
+    }
+    let opts = eframe::NativeOptions { viewport: vp, ..Default::default() };
+    eframe::run_native("GTA VI Launcher", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+}

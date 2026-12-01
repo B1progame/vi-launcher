@@ -1,0 +1,7 @@
+/target
+/dist
+*.tmp
+*.old
+diagnostics-*.zip
+/assets/backgrounds/*
+!/assets/backgrounds/README.txt
