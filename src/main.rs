@@ -3,8 +3,11 @@
 mod cfg;
 mod net;
 mod sys;
+mod discover;
+mod intro;
 mod play;
 mod shell;
+mod srcbuild;
 mod stats;
 mod ui;
 
@@ -13,7 +16,11 @@ use std::{
     collections::VecDeque,
     path::PathBuf,
     process::{Child, Command},
-    sync::mpsc::{channel, Receiver, Sender},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{channel, Receiver, Sender},
+        Arc,
+    },
 };
 
 use cfg::Config;
@@ -101,8 +108,7 @@ fn make_shortcut(i: usize, tag: &str, game_dir: &str) -> Result<String, String> 
     }
 }
 
-const TITLE_H: f32 = 40.0;
-const SIDE_W: f32 = 232.0;
+const TITLE_H: f32 = 58.0;
 
 enum Msg {
     Releases(usize, Result<Vec<Release>, String>),
@@ -116,6 +122,11 @@ enum Msg {
     Cover(egui::ColorImage),
     Toast(String),
     Stats(stats::Sample),
+    Tracker(Result<discover::Tracker, String>),
+    Head(usize, Result<srcbuild::Head, String>),
+    SrcProgress(usize, String, f32),
+    SrcLog(usize, String),
+    SrcDone(usize, Result<String, String>),
     Update(Option<net::Update>),
     UpdateProgress(f32),
     UpdateDone,
@@ -126,13 +137,24 @@ enum Msg {
 enum Page {
     Play,
     Stats,
+    Discover,
     Builds,
     Bench,
     Settings,
 }
 
+struct SrcState {
+    step: String,
+    frac: f32,
+    log: VecDeque<String>,
+    cancel: Arc<AtomicBool>,
+}
+
 #[derive(Default)]
 struct BuildState {
+    head: Option<srcbuild::Head>,
+    head_err: Option<String>,
+    src: Option<SrcState>,
     releases: Vec<Release>,
     installed: Vec<bool>,
     loading: bool,
@@ -162,6 +184,11 @@ struct App {
     stats: VecDeque<stats::Sample>,
     update: Option<net::Update>,
     updating: Option<f32>,
+    tracker: Option<Result<discover::Tracker, String>>,
+    tracker_loading: bool,
+    confirm_src: Option<usize>,
+    intro_exit: Option<f32>,
+    intro_done: bool,
     toasts: Vec<(String, f32)>,
     child: Option<Child>,
     game: GameCheck,
@@ -233,6 +260,20 @@ impl App {
                 ctx.request_repaint();
             });
         }
+        // community tracker used by the Discover page
+        {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Tracker(discover::fetch()));
+            });
+        }
+        // newest commit of each project
+        for i in 0..2 {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Head(i, srcbuild::fetch_head(&REPOS[i])));
+            });
+        }
         // system info
         {
             let tx = tx.clone();
@@ -302,6 +343,7 @@ impl App {
         let page = match std::env::var("GTA6_PAGE").as_deref() {
             Ok("builds") => Page::Builds,
             Ok("stats") => Page::Stats,
+            Ok("discover") => Page::Discover,
             Ok("bench") => Page::Bench,
             Ok("settings") => Page::Settings,
             _ => Page::Play,
@@ -328,6 +370,11 @@ impl App {
             stats: VecDeque::new(),
             update: None,
             updating: None,
+            tracker: None,
+            tracker_loading: true,
+            confirm_src: None,
+            intro_exit: None,
+            intro_done: false,
             child: None,
             game,
             game_checked: 0.0,
@@ -416,6 +463,48 @@ impl App {
                     self.stats.push_back(s);
                     while self.stats.len() > 120 {
                         self.stats.pop_front();
+                    }
+                }
+                Msg::Tracker(r) => {
+                    self.tracker_loading = false;
+                    self.tracker = Some(r);
+                }
+                Msg::Head(i, r) => match r {
+                    Ok(h) => {
+                        self.builds[i].head = Some(h);
+                        self.builds[i].head_err = None;
+                    }
+                    Err(e) => self.builds[i].head_err = Some(e),
+                },
+                Msg::SrcProgress(i, s, f) => {
+                    if let Some(src) = self.builds[i].src.as_mut() {
+                        src.step = s;
+                        src.frac = f;
+                    }
+                }
+                Msg::SrcLog(i, l) => {
+                    if let Some(src) = self.builds[i].src.as_mut() {
+                        src.log.push_back(l.chars().take(150).collect());
+                        while src.log.len() > 6 {
+                            src.log.pop_front();
+                        }
+                    }
+                }
+                Msg::SrcDone(i, r) => {
+                    self.builds[i].src = None;
+                    match r {
+                        Ok(tag) => {
+                            self.cfg.active_tag.insert(REPOS[i].id.into(), tag.clone());
+                            self.cfg.active_repo = REPOS[i].id.into();
+                            self.cfg.save();
+                            self.builds[i].error = None;
+                            self.refresh_installed(i);
+                            self.toast(format!("{} built from source ({tag})", REPOS[i].title));
+                        }
+                        Err(e) => {
+                            self.builds[i].error = Some(e.clone());
+                            self.toast(format!("Build stopped: {}", e.lines().next().unwrap_or("")));
+                        }
                     }
                 }
                 Msg::Update(u) => self.update = u,
@@ -507,6 +596,34 @@ impl App {
         }
     }
 
+    fn start_src_build(&mut self, i: usize) {
+        if self.builds[i].src.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.builds[i].error = None;
+        self.builds[i].src = Some(SrcState {
+            step: "Starting".into(),
+            frac: 0.0,
+            log: VecDeque::new(),
+            cancel: cancel.clone(),
+        });
+        let (tx1, tx2, tx3) = (self.tx.clone(), self.tx.clone(), self.tx.clone());
+        std::thread::spawn(move || {
+            let r = srcbuild::build_newest(
+                &REPOS[i],
+                &cancel,
+                |s, f| {
+                    let _ = tx1.send(Msg::SrcProgress(i, s.to_string(), f));
+                },
+                |l| {
+                    let _ = tx2.send(Msg::SrcLog(i, l));
+                },
+            );
+            let _ = tx3.send(Msg::SrcDone(i, r));
+        });
+    }
+
     fn start_update(&mut self) {
         let Some(u) = self.update.clone() else { return };
         self.updating = Some(0.0);
@@ -564,38 +681,6 @@ impl App {
 
     // ---------------------------------------------------------------- chrome
 
-    fn titlebar(&mut self, ui: &mut Ui, rect: Rect) {
-        let ctx = ui.ctx().clone();
-        let drag = ui.interact(rect, Id::new("titlebar"), Sense::click_and_drag());
-        if drag.drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
-        if drag.double_clicked() {
-            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-            ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
-        }
-        ui.painter().rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(6, 4, 14, 150));
-        ui.painter().text(
-            rect.left_center() + vec2(16.0, 0.0),
-            Align2::LEFT_CENTER,
-            "GTA VI  LAUNCHER",
-            FontId::proportional(12.0),
-            MUTED,
-        );
-        let bw = 46.0;
-        let mk = |n: f32| Rect::from_min_size(pos2(rect.right() - bw * n, rect.top()), vec2(bw, rect.height()));
-        if caption_button(ui, mk(3.0), 0).clicked() {
-            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
-        }
-        if caption_button(ui, mk(2.0), 1).clicked() {
-            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-            ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
-        }
-        if caption_button(ui, mk(1.0), 2).clicked() {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
-        }
-    }
-
     // ----------------------------------------------------------------- pages
 
     fn page_builds(&mut self, ui: &mut Ui, t: f32) {
@@ -607,6 +692,8 @@ impl App {
         let mut activate: Option<(usize, String)> = None;
         let mut copy_game = false;
         let mut shortcut: Option<(usize, String)> = None;
+        let mut src_ask: Option<usize> = None;
+        let mut src_stop: Option<usize> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             for i in 0..2 {
                 let repo = &REPOS[i];
@@ -711,10 +798,56 @@ impl App {
                             label(ui, e, 13.0, BAD);
                         }
                     }
+
+                    // newest source: build the latest commit instead of a published release
+                    ui.add_space(14.0);
+                    strong(ui, "Build the newest version", 16.0);
+                    match (&b.head, &b.head_err) {
+                        (Some(h), _) => label(ui, &format!("Latest commit {}  ·  {}  ·  {}", h.sha, h.date, h.msg), 12.5, MUTED),
+                        (None, Some(e)) => label(ui, e, 12.5, WARN),
+                        _ => label(ui, "Checking the latest commit...", 12.5, MUTED),
+                    }
+                    ui.add_space(6.0);
+                    if let Some(s) = &b.src {
+                        progress_bar(ui, Id::new(("srcpb", i)), s.frac, 560.0, t);
+                        label(ui, &s.step, 13.0, TEXT);
+                        for l in &s.log {
+                            ui.label(egui::RichText::new(l).size(11.0).monospace().color(MUTED));
+                        }
+                        ui.add_space(6.0);
+                        if button(ui, "Cancel build", vec2(150.0, 34.0), Kind::Ghost, true).clicked() {
+                            src_stop = Some(i);
+                        }
+                    } else {
+                        let built = b.head.as_ref().map(|h| self.cfg.active_tag.get(repo.id).map(|t| t == &format!("src-{}", h.sha)).unwrap_or(false)).unwrap_or(false);
+                        ui.horizontal(|ui| {
+                            if button(ui, "Build newest from source", vec2(250.0, 40.0), Kind::Ghost, b.head.is_some()).clicked() {
+                                src_ask = Some(i);
+                            }
+                            if built {
+                                chip(ui, "Newest commit is built and active", GOOD);
+                            }
+                        });
+                        label(ui, "Needs Git, Rust and the Visual Studio C++ build tools. Takes 10 to 30 minutes the first time.", 12.0, MUTED);
+                        if let Some(e) = &b.error {
+                            if b.releases.is_empty() || e.contains("build") || e.contains("not found") {
+                                ui.add_space(4.0);
+                                label(ui, e, 12.5, BAD);
+                            }
+                        }
+                    }
                 });
                 ui.add_space(14.0);
             }
         });
+        if let Some(i) = src_ask {
+            self.confirm_src = Some(i);
+        }
+        if let Some(i) = src_stop {
+            if let Some(s) = &self.builds[i].src {
+                s.cancel.store(true, Ordering::Relaxed);
+            }
+        }
         if let Some(i) = install {
             self.start_install(i);
         }
@@ -723,6 +856,7 @@ impl App {
             let tx = self.tx.clone();
             std::thread::spawn(move || {
                 let _ = tx.send(Msg::Releases(i, net::fetch_releases(&REPOS[i])));
+                let _ = tx.send(Msg::Head(i, srcbuild::fetch_head(&REPOS[i])));
             });
         }
         if let Some((i, tag)) = activate {
@@ -988,28 +1122,31 @@ impl eframe::App for App {
         paint_background(ui.painter(), full, t, &self.bg, mouse, focus);
 
         let title = Rect::from_min_size(full.min, vec2(full.width(), TITLE_H));
-        let side = Rect::from_min_max(pos2(full.left(), full.top() + TITLE_H), pos2(full.left() + SIDE_W, full.bottom()));
-        let content = Rect::from_min_max(pos2(full.left() + SIDE_W + 30.0, full.top() + TITLE_H + 14.0), pos2(full.right() - 30.0, full.bottom() - 16.0));
-
-        self.sidebar(ui, side, t);
+        let cw = (full.width() - 88.0).min(1240.0);
+        let left = full.center().x - cw / 2.0;
+        let content = Rect::from_min_max(
+            pos2(left, full.top() + TITLE_H + 16.0),
+            pos2(left + cw, full.bottom() - 22.0),
+        );
 
         // page transition: fade + slide
         let k = ease_out((t - self.page_t0) / 0.38);
         let shifted = content.translate(vec2(0.0, (1.0 - k) * 22.0));
         let page = self.page;
         ui.scope_builder(UiBuilder::new().max_rect(shifted), |ui| {
-            ui.set_clip_rect(content.expand2(vec2(30.0, 0.0)));
+            ui.set_clip_rect(content.expand2(vec2(40.0, 0.0)));
             ui.multiply_opacity(k);
             match page {
                 Page::Play => self.page_play(ui, t),
                 Page::Stats => self.page_stats(ui, t),
+                Page::Discover => self.page_discover(ui, t),
                 Page::Builds => self.page_builds(ui, t),
                 Page::Bench => self.page_bench(ui, t),
                 Page::Settings => self.page_settings(ui),
             }
         });
 
-        self.titlebar(ui, title);
+        self.topbar(ui, title, t);
 
         // toasts
         self.toasts.retain(|(_, t0)| t - *t0 < 4.5);
@@ -1028,27 +1165,43 @@ impl eframe::App for App {
             ui.painter().galley(r.min + vec2(18.0, 11.0), galley, Color32::from_white_alpha(fa));
         }
 
-        // intro: logo scales in, a line loads, then the screen fades away
-        if t < 2.6 {
-            let fade = 1.0 - ease_out((t - 1.7) / 0.9);
-            if fade > 0.0 {
-                let p = ui.painter();
-                p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(8, 5, 20, (255.0 * fade) as u8));
-                let kin = ease_out(t / 0.8);
-                let side = 132.0 * (0.78 + 0.22 * kin);
-                let lr = Rect::from_center_size(full.center() - vec2(0.0, 24.0), vec2(side, side));
-                for k in 1..6u8 {
-                    p.rect_filled(lr.expand(k as f32 * 6.0), CornerRadius::same(30 + k * 6), alpha(PINK, ((14.0 * kin * fade) as u8) / k + 1));
-                }
-                rounded_image(ui, &self.logos.launcher, lr, 28, Color32::from_white_alpha((255.0 * kin * fade) as u8));
-                let bw = 190.0;
-                let bar = Rect::from_center_size(full.center() + vec2(0.0, 110.0), vec2(bw, 4.0));
-                p.rect_filled(bar, CornerRadius::same(2), Color32::from_white_alpha((28.0 * fade) as u8));
-                let prog = ease_out((t / 1.7).clamp(0.0, 1.0));
-                p.rect_filled(Rect::from_min_size(bar.min, vec2(bw * prog, 4.0)), CornerRadius::same(2), alpha(lerp_color(PINK, ORANGE, prog), (255.0 * fade) as u8));
-                p.text(full.center() + vec2(0.0, 84.0), Align2::CENTER_CENTER, "G T A   V I   L A U N C H E R", bold(12.0), alpha(MUTED, (255.0 * fade) as u8));
-            }
+        // consent before running a project's build
+        let mut decision: Option<bool> = None;
+        if let Some(i) = self.confirm_src {
+            egui::Window::new("Build from source")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+                .frame(glass().fill(Color32::from_rgb(18, 14, 36)))
+                .show(&ctx, |ui| {
+                    ui.set_width(470.0);
+                    strong(ui, &format!("Build {} from source?", REPOS[i].title), 18.0);
+                    ui.add_space(6.0);
+                    label(ui, &format!("This downloads the source of {}/{} from GitHub and compiles it on your PC. The project's own build commands run with your user rights, so only continue if you trust it.", REPOS[i].owner, REPOS[i].repo), 13.0, TEXT);
+                    ui.add_space(6.0);
+                    label(ui, "It needs Git, Rust and the Visual Studio C++ build tools, about 10 GB of free disk space and 10 to 30 minutes. Rust may download the exact toolchain the project pins.", 12.5, MUTED);
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if button(ui, "Build it", vec2(150.0, 40.0), Kind::Primary, true).clicked() {
+                            decision = Some(true);
+                        }
+                        if button(ui, "Cancel", vec2(120.0, 40.0), Kind::Ghost, true).clicked() {
+                            decision = Some(false);
+                        }
+                    });
+                });
         }
+        match decision {
+            Some(true) => {
+                if let Some(i) = self.confirm_src.take() {
+                    self.start_src_build(i);
+                }
+            }
+            Some(false) => self.confirm_src = None,
+            None => {}
+        }
+
+        self.intro(ui, full, t);
 
         ctx.request_repaint();
     }
@@ -1061,7 +1214,7 @@ impl eframe::App for App {
 fn main() -> eframe::Result<()> {
     let mut vp = egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 780.0])
-            .with_min_inner_size([1040.0, 660.0])
+            .with_min_inner_size([1180.0, 680.0])
             .with_decorations(false)
             .with_icon(std::sync::Arc::new({
                 let img = image::load_from_memory(LOGO_PNG).expect("logo").to_rgba8();

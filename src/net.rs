@@ -55,7 +55,7 @@ pub struct Release {
     pub asset: Option<Asset>,
 }
 
-fn agent() -> ureq::Agent {
+pub fn agent() -> ureq::Agent {
     let cfg = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(900)))

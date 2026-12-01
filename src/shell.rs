@@ -1,52 +1,77 @@
 use super::*;
 
+const TABS: [(Page, &str, u8); 6] = [
+    (Page::Play, "Play", 0),
+    (Page::Builds, "Builds", 1),
+    (Page::Discover, "Discover", 5),
+    (Page::Stats, "Live stats", 4),
+    (Page::Bench, "Benchmark", 2),
+    (Page::Settings, "Settings", 3),
+];
+
 impl App {
-    pub fn sidebar(&mut self, ui: &mut Ui, rect: Rect, t: f32) {
+    /// One bar for brand, navigation, build status and window controls.
+    pub fn topbar(&mut self, ui: &mut Ui, rect: Rect, t: f32) {
+        let ctx = ui.ctx().clone();
         let p = ui.painter().clone();
-        p.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(8, 6, 18, 178));
-        p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, Color32::from_white_alpha(18)));
 
-        let lr = Rect::from_min_size(rect.left_top() + vec2(22.0, 22.0), vec2(48.0, 48.0));
-        rounded_image(ui, &self.logos.launcher, lr, 12, Color32::WHITE);
-        p.text(lr.right_top() + vec2(12.0, 3.0), Align2::LEFT_TOP, "GTA VI", black(21.0), TEXT);
-        p.text(lr.right_top() + vec2(12.0, 29.0), Align2::LEFT_TOP, "LAUNCHER", bold(10.0), MUTED);
+        // dragging the empty bar moves the window
+        let drag = ui.interact(rect, Id::new("bar_drag"), Sense::click_and_drag());
+        if drag.drag_started() {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        if drag.double_clicked() {
+            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
+        }
+        p.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(6, 4, 14, 205));
+        p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, Color32::from_white_alpha(18)));
 
-        let groups: [(&str, Vec<(Page, &str, u8)>); 2] = [
-            ("LIBRARY", vec![(Page::Play, "Play", 0), (Page::Builds, "Builds", 1)]),
-            ("SYSTEM", vec![(Page::Stats, "Live stats", 4), (Page::Bench, "Benchmark", 2), (Page::Settings, "Settings", 3)]),
-        ];
-        let mut y = rect.top() + 96.0;
-        let mut items: Vec<(Rect, Page, &str, u8)> = Vec::new();
-        for (g, list) in &groups {
-            p.text(pos2(rect.left() + 26.0, y), Align2::LEFT_TOP, *g, bold(10.0), MUTED);
-            y += 22.0;
-            for (pg, name, icon) in list {
-                items.push((
-                    Rect::from_min_size(pos2(rect.left() + 12.0, y), vec2(rect.width() - 24.0, 40.0)),
-                    *pg,
-                    name,
-                    *icon,
-                ));
-                y += 44.0;
-            }
-            y += 12.0;
+        // brand
+        let lr = Rect::from_center_size(pos2(rect.left() + 42.0, rect.center().y), vec2(36.0, 36.0));
+        rounded_image(ui, &self.logos.launcher, lr, 9, Color32::WHITE);
+        p.text(lr.right_center() + vec2(12.0, -8.0), Align2::LEFT_CENTER, "GTA VI", black(17.0), TEXT);
+        p.text(lr.right_center() + vec2(12.0, 9.0), Align2::LEFT_CENTER, "LAUNCHER", bold(9.5), MUTED);
+
+        // tabs, centred
+        let font = bold(14.0);
+        let widths: Vec<f32> = TABS
+            .iter()
+            .map(|(_, n, _)| p.layout_no_wrap(n.to_string(), font.clone(), TEXT).size().x + 58.0)
+            .collect();
+        let total: f32 = widths.iter().sum();
+        let mut x = rect.center().x - total / 2.0;
+        let mut tabs: Vec<(Rect, Page, &str, u8)> = Vec::new();
+        for (i, (pg, name, icon)) in TABS.iter().enumerate() {
+            tabs.push((
+                Rect::from_min_size(pos2(x, rect.center().y - 20.0), vec2(widths[i], 40.0)),
+                *pg,
+                name,
+                *icon,
+            ));
+            x += widths[i];
         }
-        if let Some((ar, _, _, _)) = items.iter().find(|i| i.1 == self.page) {
-            let ind_y = ui.ctx().animate_value_with_time(Id::new("nav_ind_y"), ar.top(), 0.22);
-            let ir = Rect::from_min_size(pos2(ar.left(), ind_y), ar.size());
-            p.rect_filled(ir, CornerRadius::same(10), alpha(PINK, 30));
-            p.rect_filled(Rect::from_min_size(ir.left_top() + vec2(0.0, 9.0), vec2(3.0, ir.height() - 18.0)), CornerRadius::same(2), PINK);
+        if let Some((ar, _, _, _)) = tabs.iter().find(|tb| tb.1 == self.page) {
+            let ix = ctx.animate_value_with_time(Id::new("tab_x"), ar.left(), 0.22);
+            let iw = ctx.animate_value_with_time(Id::new("tab_w"), ar.width(), 0.22);
+            let ir = Rect::from_min_size(pos2(ix, ar.top()), vec2(iw, ar.height()));
+            p.rect_filled(ir, CornerRadius::same(10), Color32::from_white_alpha(16));
+            p.rect_filled(
+                Rect::from_min_size(pos2(ir.left() + 18.0, rect.bottom() - 3.0), vec2(ir.width() - 36.0, 3.0)),
+                CornerRadius::same(2),
+                PINK,
+            );
         }
-        for (n, (r, pg, name, icon)) in items.iter().enumerate() {
-            let resp = ui.interact(*r, Id::new(("nav", n)), Sense::click());
-            let hov = ui.ctx().animate_bool_with_time(Id::new(("navh", n)), resp.hovered(), 0.14);
+        for (n, (r, pg, name, icon)) in tabs.iter().enumerate() {
+            let resp = ui.interact(*r, Id::new(("tab", n)), Sense::click());
+            let hov = ctx.animate_bool_with_time(Id::new(("tabh", n)), resp.hovered(), 0.14);
             let active = *pg == self.page;
             if !active {
-                p.rect_filled(*r, CornerRadius::same(10), Color32::from_white_alpha((12.0 * hov) as u8));
+                p.rect_filled(*r, CornerRadius::same(10), Color32::from_white_alpha((10.0 * hov) as u8));
             }
             let col = if active { TEXT } else { lerp_color(MUTED, TEXT, hov) };
-            nav_icon(&p, *icon, r.left_center() + vec2(26.0, 0.0), if active { PINK } else { col });
-            p.text(r.left_center() + vec2(50.0, 0.0), Align2::LEFT_CENTER, *name, bold(14.5), col);
+            nav_icon(&p, *icon, r.left_center() + vec2(24.0, 0.0), if active { PINK } else { col });
+            p.text(r.left_center() + vec2(42.0, 0.0), Align2::LEFT_CENTER, *name, font.clone(), col);
             if resp.clicked() && !active {
                 self.page = *pg;
                 self.page_t0 = t;
@@ -54,15 +79,30 @@ impl App {
             resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         }
 
-        // update control
-        let ur = Rect::from_min_size(rect.left_bottom() + vec2(16.0, -150.0), vec2(rect.width() - 32.0, 36.0));
+        // window controls
+        let bw = 46.0;
+        let mk = |n: f32| Rect::from_min_size(pos2(rect.right() - bw * n, rect.top()), vec2(bw, 40.0));
+        if caption_button(ui, mk(3.0), 0).clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+        if caption_button(ui, mk(2.0), 1).clicked() {
+            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
+        }
+        if caption_button(ui, mk(1.0), 2).clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+
+        // right side: update control, then active build and run state
+        let mut right = rect.right() - bw * 3.0 - 14.0;
         if let Some(u) = self.update.clone() {
+            let ur = Rect::from_min_size(pos2(right - 168.0, rect.center().y - 17.0), vec2(168.0, 34.0));
             match self.updating {
                 Some(f) => {
                     ui.scope_builder(UiBuilder::new().max_rect(ur), |ui| {
+                        ui.add_space(12.0);
                         progress_bar(ui, Id::new("upd_pb"), f, ur.width(), t);
                     });
-                    p.text(ur.left_bottom() + vec2(0.0, 8.0), Align2::LEFT_TOP, "Updating, the launcher will restart", FontId::proportional(11.0), MUTED);
                 }
                 None => {
                     let clicked = ui
@@ -75,20 +115,26 @@ impl App {
                     }
                 }
             }
+            right = ur.left() - 16.0;
         }
-
-        // footer: active build and run state
         let running = self.running();
-        let act = self.active();
         let (txt, col) = if running { ("Game running", GOOD) } else { ("Ready", MUTED) };
-        let fr = Rect::from_min_size(rect.left_bottom() + vec2(20.0, -92.0), vec2(34.0, 34.0));
-        if let Some((i, tag)) = &act {
-            rounded_image(ui, &self.logos.forks[*i], fr, 9, Color32::WHITE);
-            p.text(fr.right_top() + vec2(10.0, 1.0), Align2::LEFT_TOP, REPOS[*i].title, bold(12.5), TEXT);
-            p.text(fr.right_top() + vec2(10.0, 18.0), Align2::LEFT_TOP, format!("{tag}  ·  {txt}"), FontId::proportional(11.0), col);
-        } else {
-            p.text(fr.left_center(), Align2::LEFT_CENTER, "No build installed", FontId::proportional(12.0), MUTED);
+        match self.active() {
+            Some((i, tag)) => {
+                let line1 = REPOS[i].title;
+                let line2 = format!("{tag}  ·  {txt}");
+                let w1 = p.layout_no_wrap(line1.to_string(), bold(12.5), TEXT).size().x;
+                let w2 = p.layout_no_wrap(line2.clone(), FontId::proportional(11.0), col).size().x;
+                let tw = w1.max(w2);
+                p.text(pos2(right, rect.center().y - 9.0), Align2::RIGHT_CENTER, line1, bold(12.5), TEXT);
+                p.text(pos2(right, rect.center().y + 8.0), Align2::RIGHT_CENTER, line2, FontId::proportional(11.0), col);
+                let lr = Rect::from_center_size(pos2(right - tw - 24.0, rect.center().y), vec2(30.0, 30.0));
+                rounded_image(ui, &self.logos.forks[i], lr, 8, Color32::WHITE);
+            }
+            None => {
+                p.text(pos2(right, rect.center().y - 8.0), Align2::RIGHT_CENTER, "No build installed", bold(12.0), MUTED);
+                p.text(pos2(right, rect.center().y + 8.0), Align2::RIGHT_CENTER, format!("Version {}", env!("CARGO_PKG_VERSION")), FontId::proportional(11.0), MUTED);
+            }
         }
-        p.text(rect.left_bottom() + vec2(22.0, -34.0), Align2::LEFT_TOP, format!("Version {}", env!("CARGO_PKG_VERSION")), FontId::proportional(11.0), MUTED);
     }
 }

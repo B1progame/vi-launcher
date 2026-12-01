@@ -199,13 +199,15 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
             .map(|m| (m - full.center()) / full.size() * -22.0)
             .unwrap_or(vec2(0.0, 0.0));
         let draw = |tex: &TextureHandle, local: f32, a: f32| {
-            let zoom = 1.08 + 0.06 * (local / slot) + 0.08 * focus;
+            let zoom = 1.08 + 0.06 * (local / slot) + 0.30 * focus;
             let ts = tex.size_vec2();
             let scale = (full.width() / ts.x).max(full.height() / ts.y) * zoom;
             let size = ts * scale;
             let max_shift = ((size.x - full.width()) / 2.0 - 26.0).max(0.0);
-            let shift = (full.width() * 0.14 * focus).min(max_shift);
-            let r = Rect::from_center_size(full.center() + par + vec2(shift, 0.0), size);
+            let shift = (full.width() * 0.0 * focus).min(max_shift);
+            let max_y = ((size.y - full.height()) / 2.0 - 26.0).max(0.0);
+            let shift_y = -(132.0 * focus).min(max_y);
+            let r = Rect::from_center_size(full.center() + par + vec2(shift, shift_y), size);
             p.with_clip_rect(full).image(
                 tex.id(),
                 r,
@@ -221,21 +223,23 @@ pub fn paint_background(p: &Painter, full: Rect, t: f32, bg: &Backgrounds, mouse
         // tint the photo into the launcher palette and dim it
         p.rect_filled(full, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(12, 5, 30, (205.0 - 140.0 * focus) as u8));
     }
-    // readability overlays
+    // readability: a side wash on content pages, a rising floor under the Play dock, a top veil for the bar
+    let f = focus;
     hgradient(
         p,
-        Rect::from_min_size(full.min, vec2(full.width() * (0.95 - 0.30 * focus), full.height())),
-        Color32::from_rgba_unmultiplied(8, 6, 18, if photo { 238 } else { 215 }),
+        Rect::from_min_size(full.min, vec2(full.width() * 0.95, full.height())),
+        Color32::from_rgba_unmultiplied(8, 6, 18, ((if photo { 238.0 } else { 215.0 }) * (1.0 - f)) as u8),
         Color32::from_rgba_unmultiplied(8, 6, 18, 0),
     );
     vgradient(
         p,
         full,
         &[
-            (0.0, Color32::from_rgba_unmultiplied(6, 4, 14, 170)),
-            (0.22, Color32::from_rgba_unmultiplied(6, 4, 14, 0)),
-            (0.65, Color32::from_rgba_unmultiplied(6, 4, 14, 0)),
-            (1.0, Color32::from_rgba_unmultiplied(6, 4, 14, 215)),
+            (0.0, Color32::from_rgba_unmultiplied(6, 4, 14, 190)),
+            (0.16, Color32::from_rgba_unmultiplied(6, 4, 14, 0)),
+            (0.46, Color32::from_rgba_unmultiplied(6, 4, 14, 0)),
+            (0.66, Color32::from_rgba_unmultiplied(6, 4, 14, (170.0 * f) as u8)),
+            (1.0, Color32::from_rgba_unmultiplied(6, 4, 14, (215.0 + 32.0 * f) as u8)),
         ],
     );
 }
@@ -294,6 +298,13 @@ pub fn nav_icon(p: &Painter, kind: u8, c: egui::Pos2, col: Color32) {
             p.add(Shape::line(pts, s));
             p.line_segment([c, c + vec2(5.0, -6.0)], s);
             p.circle_filled(c, 2.0, col);
+        }
+        5 => {
+            p.circle_stroke(c, 8.0, s);
+            p.circle_filled(c, 2.4, col);
+            for d in [vec2(0.0, -11.5), vec2(0.0, 11.5), vec2(-11.5, 0.0), vec2(11.5, 0.0)] {
+                p.line_segment([c + d * 0.62, c + d * 1.0], s);
+            }
         }
         4 => {
             for (i, h) in [7.0f32, 14.0, 10.0].iter().enumerate() {
