@@ -32,6 +32,8 @@ pub struct Tracker {
     pub picks: Vec<Pick>,
     pub total: usize,
     pub taken: Vec<(String, String)>,
+    /// Set when the live tracker could not be reached and a saved copy is shown instead.
+    pub offline: Option<String>,
 }
 
 fn num(v: &Value) -> f32 {
@@ -54,12 +56,31 @@ fn safe_repo(r: &str) -> bool {
 }
 
 pub fn fetch() -> Result<Tracker, String> {
-    let mut resp = net::agent()
+    let cache = cfg::data_dir().join("cache").join("tracker.json");
+    let live: Result<Value, String> = net::agent()
         .get(TRACKER_URL)
         .header("User-Agent", "vi-launcher")
         .call()
-        .map_err(|e| format!("Could not reach the tracker: {e}"))?;
-    let v: Value = resp.body_mut().read_json().map_err(|e| format!("Unreadable tracker data: {e}"))?;
+        .map_err(|e| format!("{e}"))
+        .and_then(|mut r| r.body_mut().read_json::<Value>().map_err(|e| format!("unreadable data: {e}")));
+    let (v, offline) = match live {
+        Ok(v) => {
+            let _ = std::fs::create_dir_all(cache.parent().unwrap());
+            let _ = std::fs::write(&cache, v.to_string());
+            (v, None)
+        }
+        Err(e) => {
+            let hint = if e.contains("11001") || e.to_lowercase().contains("dns") || e.contains("unbekannt") || e.to_lowercase().contains("host") {
+                "Your network's DNS cannot find portwatch-vi.xyz (other DNS servers can). Set your DNS to 1.1.1.1 or 8.8.8.8, or turn off a DNS filter or VPN, then press Refresh."
+            } else {
+                "The tracker could not be reached right now. Press Refresh to try again."
+            };
+            match std::fs::read_to_string(&cache).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+                Some(v) => (v, Some(format!("Showing a saved copy of the tracker. {hint}"))),
+                None => return Err(format!("Could not reach the tracker. {hint}")),
+            }
+        }
+    };
     let efforts = v["efforts"].as_array().ok_or("The tracker data has no project list")?;
     let mut picks = Vec::new();
     let mut taken = Vec::new();
@@ -93,7 +114,7 @@ pub fn fetch() -> Result<Tracker, String> {
             tier: s(&e["tier"]),
         });
     }
-    Ok(Tracker { updated: s(&v["updated"]), picks, total: efforts.len(), taken })
+    Ok(Tracker { updated: s(&v["updated"]), picks, total: efforts.len(), taken, offline })
 }
 
 pub fn vendor_of(gpu: &str) -> Option<&'static str> {
@@ -229,6 +250,12 @@ impl App {
             ui.set_width(ui.available_width() - 4.0);
             label(ui, "Beware of fake \"GTA VI PC installers\". The tracker lists dozens of copycat repositories that ship malware. Only use projects whose source you can read, and check release checksums.", 12.5, WARN);
         });
+        if let Some(Ok(tr)) = &self.tracker {
+            if let Some(o) = &tr.offline {
+                ui.add_space(8.0);
+                label(ui, o, 12.5, WARN);
+            }
+        }
         ui.add_space(12.0);
 
         match &self.tracker {
