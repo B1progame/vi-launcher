@@ -403,11 +403,17 @@ pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bo
                 }
             }
             let rad_f = r.height() / 2.0;
+            if !enabled {
+                p.rect_filled(r, rad, Color32::from_gray(58));
+                p.rect_stroke(r, rad, Stroke::new(1.0, Color32::from_white_alpha(22)), StrokeKind::Inside);
+            } else {
             p.circle_filled(pos2(r.left() + rad_f, r.center().y), rad_f, c0);
             p.circle_filled(pos2(r.right() - rad_f, r.center().y), rad_f, c1);
             hgradient(p, Rect::from_min_max(pos2(r.left() + rad_f, r.top()), pos2(r.right() - rad_f, r.bottom())), c0, c1);
+            }
         }
         Kind::Ghost => {
+            p.rect_filled(r, rad, Color32::from_rgba_unmultiplied(8, 5, 18, if enabled { 120 } else { 70 }));
             p.rect_filled(r, rad, Color32::from_white_alpha((14.0 + 30.0 * hov) as u8));
             p.rect_stroke(r, rad, Stroke::new(1.0, Color32::from_white_alpha((40.0 + 60.0 * hov) as u8)), StrokeKind::Inside);
         }

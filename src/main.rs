@@ -1188,7 +1188,7 @@ impl App {
 
     fn page_bench(&mut self, ui: &mut Ui, t: f32) {
         strong(ui, "Benchmark", 30.0);
-        label(ui, "Quick CPU, memory and disk tests, plus the system details the forks ask for in bug reports.", 14.0, MUTED);
+        label(ui, "Quick CPU, memory and disk tests, plus the system details the projects ask for in bug reports.", 14.0, MUTED);
         ui.add_space(14.0);
         let mut start = false;
         let mut copy = false;

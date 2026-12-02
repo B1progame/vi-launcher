@@ -89,13 +89,18 @@ impl App {
         ];
         let done = steps.iter().filter(|s| s.1).count();
         let video_end = n as f32 / FPS;
+        // the whole window can be dragged while the film plays; a plain click still skips it
+        let grab = ui.interact(full, Id::new("intro_grab"), Sense::click_and_drag());
+        if grab.drag_started() {
+            ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+        }
         let skip = t > 0.3
-            && ui.input(|i| {
-                i.pointer.any_click()
-                    || i.key_pressed(egui::Key::Escape)
+            && (grab.clicked()
+                || ui.input(|i| {
+                i.key_pressed(egui::Key::Escape)
                     || i.key_pressed(egui::Key::Space)
                     || i.key_pressed(egui::Key::Enter)
-            });
+            }));
         if self.intro_exit.is_none() && (skip || t > video_end - 1.0) {
             self.intro_exit = Some(t);
             self.reveal_t0 = t + 0.8;

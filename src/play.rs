@@ -276,6 +276,7 @@ impl App {
             (Some((i, tag)), None) => format!("Starts {} {}", repos::get(*i).title, tag),
             _ => "Install a build first on the Builds page".to_string(),
         };
+        p.text(pos2(c.right() + 1.0, db - 151.0), Align2::RIGHT_TOP, &hint, FontId::proportional(12.5), Color32::from_black_alpha((200.0 * btn_k) as u8));
         p.text(pos2(c.right(), db - 152.0), Align2::RIGHT_TOP, hint, FontId::proportional(12.5), alpha(Color32::from_gray(200), (255.0 * btn_k) as u8));
         let mut do_update: Option<usize> = None;
         let open = if let Some((ui_i, n)) = &upd {
