@@ -55,7 +55,7 @@ The executables are not code-signed, so Windows SmartScreen may warn on first st
 - **Checked downloads.** SHA-256 is verified before use. If a publisher gives no hash, you are told.
 - **Asked before building.** Building from source runs the project's own commands, so a consent dialog comes first.
 - **Taken-down projects are marked.** If a project was removed after a copyright notice, its card says so and install is disabled.
-- **Limited network use.** Only the GitHub API and release downloads of projects on the Builds page, the PortWatch tracker, and this repository's updates.
+- **Limited network use.** If your network's DNS cannot find the tracker, the launcher asks Cloudflare's DNS-over-HTTPS for that one public host name (nothing about you is sent). Otherwise only the GitHub API and release downloads of projects on the Builds page, the PortWatch tracker, and this repository's updates.
 - **Local data.** Settings and builds live in `%LOCALAPPDATA%\GTA6-Launcher`. A file is copied into your game folder only if you press the explicit button for it.
 
 The tracker itself warns that many copycat "GTA VI PC installers" ship malware. Only use projects whose source you can read.

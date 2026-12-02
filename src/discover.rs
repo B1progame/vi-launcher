@@ -3,7 +3,7 @@
 
 use super::*;
 use serde_json::Value;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const TRACKER_URL: &str = "https://portwatch-vi.xyz/data/tracker.json";
 
@@ -55,9 +55,54 @@ fn safe_repo(r: &str) -> bool {
     ok(a) && ok(b)
 }
 
+/// Uses the system DNS first. Only when that cannot find the tracker's host (a router or filter that
+/// blocks the domain) it asks Cloudflare's DNS-over-HTTPS for that one host name. The name is public
+/// and nothing about you is sent. The connection to the tracker itself stays normal HTTPS.
+#[derive(Debug)]
+struct FallbackResolver;
+
+impl ureq::unversioned::resolver::Resolver for FallbackResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        use ureq::unversioned::resolver::Resolver;
+        let first = ureq::unversioned::resolver::DefaultResolver::default().resolve(uri, config, timeout);
+        if first.is_ok() {
+            return first;
+        }
+        let host = uri.authority().map(|a| a.host().to_string()).ok_or(ureq::Error::HostNotFound)?;
+        if host != "portwatch-vi.xyz" {
+            return first;
+        }
+        let mut resp = net::agent()
+            .get(&format!("https://1.1.1.1/dns-query?name={host}&type=A"))
+            .header("accept", "application/dns-json")
+            .call()
+            .map_err(|_| ureq::Error::HostNotFound)?;
+        let v: Value = resp.body_mut().read_json().map_err(|_| ureq::Error::HostNotFound)?;
+        let mut out = self.empty();
+        for a in v["Answer"].as_array().into_iter().flatten() {
+            if a["type"].as_u64() == Some(1) {
+                if let Some(ip) = a["data"].as_str().and_then(|s| s.parse::<std::net::Ipv4Addr>().ok()) {
+                    out.push(std::net::SocketAddr::new(std::net::IpAddr::V4(ip), 443));
+                }
+            }
+        }
+        if out.is_empty() { Err(ureq::Error::HostNotFound) } else { Ok(out) }
+    }
+}
+
+fn tracker_agent() -> ureq::Agent {
+    let cfg = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(15))).timeout_global(Some(Duration::from_secs(60))).build();
+    ureq::Agent::with_parts(cfg, ureq::unversioned::transport::DefaultConnector::default(), FallbackResolver)
+}
+
 pub fn fetch() -> Result<Tracker, String> {
     let cache = cfg::data_dir().join("cache").join("tracker.json");
-    let live: Result<Value, String> = net::agent()
+    let live: Result<Value, String> = tracker_agent()
         .get(TRACKER_URL)
         .header("User-Agent", "vi-launcher")
         .call()
