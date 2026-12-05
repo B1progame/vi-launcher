@@ -182,6 +182,42 @@ pub fn fetch() -> Result<Tracker, String> {
     Ok(Tracker { updated: s(&v["updated"]), picks, total: efforts.len(), taken, offline })
 }
 
+/// The graphics-card brands a build really runs on, worked out like the website does: from testers' reports
+/// (5+ reports), a brand counts when it reaches half the frame rate of the best brand. Builds whose name says
+/// "NVIDIA" can run badly there, and builds with too few reports get no label.
+fn runs_on(b: &Value) -> Vec<String> {
+    let mut best = [0.0f32; 2];
+    let mut rows: [Vec<(String, f32)>; 2] = [Vec::new(), Vec::new()];
+    for (i, mode) in ["off", "on"].iter().enumerate() {
+        let src = if b["rt"].as_str() == Some(mode) { b } else { &b["modes"][*mode] };
+        if let Some(o) = src["byVendor"].as_object() {
+            for (n, x) in o {
+                let n = n.to_uppercase();
+                if !["AMD", "NVIDIA", "INTEL"].contains(&n.as_str()) || x["reports"].as_u64().unwrap_or(0) < 5 || !x["fps"].is_number() {
+                    continue;
+                }
+                let f = num(&x["fps"]);
+                best[i] = best[i].max(f);
+                rows[i].push((n, f));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for n in ["AMD", "NVIDIA", "INTEL"] {
+        let hit = (0..2).find_map(|i| rows[i].iter().find(|(k, _)| k == n).map(|(_, f)| (i, *f)));
+        if let Some((i, f)) = hit {
+            if f >= best[i] * 0.5 {
+                out.push(if n == "INTEL" { "Intel".to_string() } else { n.to_string() });
+            }
+        }
+    }
+    out
+}
+
+fn vendors_for(_p: &Pick, v: &[String]) -> Vec<String> {
+    v.to_vec()
+}
+
 /// The site's race is ranked by PortWatch Lab (data/community.json), not by the hand-set tracker scores.
 /// This folds those scores in so the launcher's order and numbers match the website.
 fn merge_lab(picks: &mut Vec<Pick>, tracker: &Value) {
@@ -231,10 +267,7 @@ fn merge_lab(picks: &mut Vec<Pick>, tracker: &Value) {
         let eff = s(&b["effortId"]);
         let i = picks.iter().position(|p| (!eff.is_empty() && p.id == eff) || (!repo.is_empty() && p.repo.eq_ignore_ascii_case(&repo)));
         let off = if nuked.contains(id) { Some("Taken down".to_string()) } else { None };
-        let vendors: Vec<String> = b["byVendor"]
-            .as_object()
-            .map(|o| o.iter().filter(|(_, v)| v["reports"].as_u64().unwrap_or(0) >= 3).map(|(k, _)| k.to_uppercase()).collect())
-            .unwrap_or_default();
+        let vendors = runs_on(b);
         let p = match i {
             Some(i) => &mut picks[i],
             None => {
@@ -263,6 +296,7 @@ fn merge_lab(picks: &mut Vec<Pick>, tracker: &Value) {
                 picks.last_mut().unwrap()
             }
         };
+        p.gpus = vendors_for(p, &runs_on(b));
         p.lab = score;
         p.counts = counts;
         p.testers = testers;
