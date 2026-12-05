@@ -26,6 +26,12 @@ pub struct Pick {
     pub tier: String,
     /// Why it cannot be used (taken down, archived, repository gone); such entries are listed under "All" only.
     pub off: Option<String>,
+    /// PortWatch Lab score (0-100) from testers' reports, the number the site's race is ranked by. 0 = none.
+    pub lab: f32,
+    pub testers: u32,
+    pub crashes: f32,
+    /// True when the Lab counts this score (enough testers, every part measured), like the site's race.
+    pub counts: bool,
 }
 
 #[derive(Clone)]
@@ -166,9 +172,152 @@ pub fn fetch() -> Result<Tracker, String> {
             stars: e["stats"]["stars"].as_u64().unwrap_or(0),
             blocker: e["blockers"].get(0).map(s).unwrap_or_default().chars().take(180).collect(),
             tier: s(&e["tier"]),
+            lab: 0.0,
+            testers: 0,
+            crashes: 0.0,
+            counts: false,
         });
     }
+    merge_lab(&mut picks, &v);
     Ok(Tracker { updated: s(&v["updated"]), picks, total: efforts.len(), taken, offline })
+}
+
+/// The site's race is ranked by PortWatch Lab (data/community.json), not by the hand-set tracker scores.
+/// This folds those scores in so the launcher's order and numbers match the website.
+fn merge_lab(picks: &mut Vec<Pick>, tracker: &Value) {
+    let cache = cfg::data_dir().join("cache").join("community.json");
+    let live = tracker_agent()
+        .get("https://portwatch-vi.xyz/data/community.json")
+        .header("User-Agent", "vi-launcher")
+        .call()
+        .ok()
+        .and_then(|mut r| r.body_mut().read_json::<Value>().ok());
+    let c = match live {
+        Some(v) => {
+            let _ = std::fs::write(&cache, v.to_string());
+            v
+        }
+        None => match std::fs::read_to_string(&cache).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+            Some(v) => v,
+            None => return,
+        },
+    };
+    let nuked: Vec<String> = tracker["nukedBuilds"].as_array().map(|a| a.iter().map(|n| s(&n["lab"])).collect()).unwrap_or_default();
+    let Some(builds) = c["builds"].as_object() else { return };
+    for (id, b) in builds {
+        if let Some(st) = b["status"].as_str() {
+            if st != "testing" {
+                continue;
+            }
+        }
+        // the better of the two ray-tracing modes that counts; else the best one so far
+        let mut best: Option<(bool, f32, u32, f32, f32, f32)> = None; // counts, score, testers, fps, render, crashes
+        for mode in ["off", "on"] {
+            let main = b["rt"].as_str() == Some(mode);
+            let m = if b["modes"][mode].is_object() { &b["modes"][mode] } else if main { b } else { continue };
+            let testers = m["testers"].as_u64().or(if main { b["testers"].as_u64() } else { None }).unwrap_or(0) as u32;
+            let tracks = if m["lab"]["tracks"].is_object() { &m["lab"]["tracks"] } else { &b["lab"]["tracks"] };
+            let measured = ["perf", "render", "memory"].iter().all(|k| tracks[*k].is_number());
+            let score = num(&m["lab"]["score"]).max(num(&m["score"]));
+            let g = if m["gta"].is_object() { &m["gta"] } else { &b["gta"] };
+            let counts = testers >= 25 && measured && m["lab"]["playable"].as_bool().unwrap_or(true);
+            let cand = (counts, score, testers, num(&g["fps"]), num(&g["render"]), num(&b["crashesPerHour"]));
+            if best.map(|x| (cand.0, cand.1) > (x.0, x.1)).unwrap_or(true) {
+                best = Some(cand);
+            }
+        }
+        let Some((counts, score, testers, fps, render, crashes)) = best else { continue };
+        let repo = s(&b["repo"]);
+        let eff = s(&b["effortId"]);
+        let i = picks.iter().position(|p| (!eff.is_empty() && p.id == eff) || (!repo.is_empty() && p.repo.eq_ignore_ascii_case(&repo)));
+        let off = if nuked.contains(id) { Some("Taken down".to_string()) } else { None };
+        let vendors: Vec<String> = b["byVendor"]
+            .as_object()
+            .map(|o| o.iter().filter(|(_, v)| v["reports"].as_u64().unwrap_or(0) >= 3).map(|(k, _)| k.to_uppercase()).collect())
+            .unwrap_or_default();
+        let p = match i {
+            Some(i) => &mut picks[i],
+            None => {
+                picks.push(Pick {
+                    id: id.clone(),
+                    name: { let n = s(&b["name"]); if n.is_empty() { id.clone() } else { n } },
+                    repo: if safe_repo(&repo) { repo } else { String::new() },
+                    summary: "Community-tested build from the PortWatch Lab. Check its source before using it.".into(),
+                    gpus: vendors,
+                    verified: false,
+                    fps: 0.0,
+                    playable: 1.0,
+                    render: 0.0,
+                    stability: 0.7,
+                    story: 0.0,
+                    pushed: String::new(),
+                    stars: 0,
+                    blocker: String::new(),
+                    tier: "lab".into(),
+                    off: None,
+                    lab: 0.0,
+                    testers: 0,
+                    crashes: 0.0,
+                    counts: false,
+                });
+                picks.last_mut().unwrap()
+            }
+        };
+        p.lab = score;
+        p.counts = counts;
+        p.testers = testers;
+        p.crashes = crashes;
+        p.fps = fps;
+        if render > 0.0 {
+            p.render = render;
+        }
+        p.playable = 1.0;
+        p.verified = testers >= 25;
+        if off.is_some() {
+            p.off = off;
+        }
+    }
+}
+
+static AVATAR_ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The project owner's GitHub picture, as the website shows it. Downloaded once (88 px) into the cache folder;
+/// until then, or if it cannot be fetched, the generated logo is used.
+fn avatar_tex(ctx: &egui::Context, repo: &str) -> Option<egui::TextureHandle> {
+    let owner = repo.split('/').next().filter(|o| !o.is_empty() && safe_repo(repo))?.to_string();
+    let key = egui::Id::new(("avatar", owner.to_lowercase()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
+        return Some(t);
+    }
+    let path = cfg::data_dir().join("cache").join("avatars").join(format!("{}.png", owner.to_lowercase()));
+    if let Ok(bytes) = std::fs::read(&path) {
+        let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let ci = egui::ColorImage::from_rgba_unmultiplied([w, h], img.as_raw());
+        let t = ctx.load_texture(format!("avatar_{owner}"), ci, egui::TextureOptions::LINEAR);
+        ctx.data_mut(|d| d.insert_temp(key, t.clone()));
+        return Some(t);
+    }
+    let first = {
+        let mut a = AVATAR_ASKED.lock().ok()?;
+        if a.contains(&owner.to_lowercase()) { false } else { a.push(owner.to_lowercase()); true }
+    };
+    if first {
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let url = format!("https://github.com/{owner}.png?size=88");
+            if let Ok(mut r) = crate::net::agent().get(&url).header("User-Agent", "vi-launcher").call() {
+                if let Ok(b) = r.body_mut().with_config().limit(2_000_000).read_to_vec() {
+                    if image::load_from_memory(&b).is_ok() {
+                        let _ = std::fs::create_dir_all(path.parent().unwrap());
+                        let _ = std::fs::write(&path, b);
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        });
+    }
+    None
 }
 
 pub fn vendor_of(gpu: &str) -> Option<&'static str> {
@@ -248,11 +397,12 @@ pub fn rank_n(t: &Tracker, vendor: Option<&str>, limit: usize) -> Vec<(f32, Pick
             if p.playable < 0.5 {
                 score *= 0.4;
             }
-            (score, p.clone())
+            (if p.counts { p.lab / 100.0 } else { score.min(0.99) }, p.clone())
         })
         .filter(|(sc, _)| *sc > 0.05)
         .collect();
-    v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    // the site's order: builds the Lab counts first, by Lab score; then the rest by the older estimate
+    v.sort_by(|a, b| b.1.counts.cmp(&a.1.counts).then(b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)));
     v.truncate(limit);
     v
 }
@@ -350,15 +500,27 @@ impl App {
                             }
                             ui.horizontal(|ui| {
                                 let (lr, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
-                                generic_logo(ui, &p.name, lr, 10);
+                                match avatar_tex(ui.ctx(), &p.repo) {
+                                    Some(t) => {
+                                        ui.put(lr, egui::Image::new((t.id(), lr.size())).corner_radius(10));
+                                    }
+                                    None => generic_logo(ui, &p.name, lr, 10),
+                                }
                                 ui.label(egui::RichText::new(format!("#{}", n + 1)).font(black(22.0)).color(if n == 0 && p.off.is_none() { PINK } else { MUTED }));
                                 ui.vertical(|ui| {
                                     strong(ui, &p.name, 19.0);
                                     label(ui, &p.repo, 12.0, MUTED);
                                 });
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if p.off.is_none() && *score > 0.0 {
-                                        label(ui, &format!("match score {:.0}", score * 100.0), 12.0, MUTED);
+                                    if p.off.is_none() && p.counts {
+                                        ui.vertical(|ui| {
+                                            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                                                ui.label(egui::RichText::new(format!("{:.1}%", p.lab)).font(black(26.0)).color(TEXT));
+                                                label(ui, "Playable", 12.0, MUTED);
+                                            });
+                                        });
+                                    } else if p.off.is_none() && *score > 0.0 {
+                                        label(ui, "Waiting for testers", 12.0, MUTED);
                                     }
                                 });
                             });
@@ -373,7 +535,16 @@ impl App {
                                 if self.new_ids.contains(&p.repo.to_lowercase()) {
                                     chip(ui, "New on PortWatch", ORANGE);
                                 }
-                                if p.verified { chip(ui, "Verified by PortWatch", GOOD) } else { chip(ui, "Self-reported", WARN) }
+                                if p.testers > 0 {
+                                    chip(ui, &format!("{} testers", p.testers), if p.testers >= 25 { GOOD } else { WARN });
+                                } else if p.verified {
+                                    chip(ui, "Verified by PortWatch", GOOD)
+                                } else {
+                                    chip(ui, "Self-reported", WARN)
+                                }
+                                if p.crashes > 0.0 {
+                                    chip(ui, &format!("{:.2} crashes an hour", p.crashes), MUTED);
+                                }
                                 let fcol = if p.fps >= 20.0 { GOOD } else if p.fps >= 8.0 { WARN } else { BAD };
                                 chip(ui, &format!("{:.0} fps reported", p.fps), fcol);
                                 if let Some(v) = vendor {
@@ -381,8 +552,12 @@ impl App {
                                         chip(ui, &format!("Made for {v}"), TEXT);
                                     }
                                 }
-                                chip(ui, &age_text(&p.pushed), MUTED);
-                                chip(ui, &format!("{} stars", p.stars), MUTED);
+                                if !p.pushed.is_empty() {
+                                    chip(ui, &age_text(&p.pushed), MUTED);
+                                }
+                                if p.stars > 0 {
+                                    chip(ui, &format!("{} stars", p.stars), MUTED);
+                                }
                             });
                             ui.add_space(6.0);
                             label(ui, &p.summary, 13.0, TEXT);

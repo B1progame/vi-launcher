@@ -38,7 +38,7 @@ impl App {
         let mut rows: Vec<Row> = Vec::new();
         let vendor = self.sys.as_ref().and_then(|s| s.gpus.first()).and_then(|g| discover::vendor_of(&g.name));
         if let Some(Ok(tr)) = &self.tracker {
-            for (sc, p) in discover::rank_n(tr, vendor, 14) {
+            for (sc, p) in discover::rank_n(tr, vendor, 14).into_iter().filter(|(_, p)| !p.repo.is_empty()) {
                 let (o, r) = p.repo.split_once('/').unwrap_or(("", ""));
                 rows.push(Row {
                     title: p.name.clone(),
