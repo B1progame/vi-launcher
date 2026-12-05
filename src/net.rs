@@ -342,8 +342,17 @@ fn parse_ver(s: &str) -> (u32, u32, u32) {
 
 /// Ok(None) when up to date or when the project has no release yet.
 pub fn check_update() -> Result<Option<Update>, String> {
+    check_update_ttl(120)
+}
+
+/// The button in Settings: always asks GitHub, never a saved answer.
+pub fn check_update_now() -> Result<Option<Update>, String> {
+    check_update_ttl(0)
+}
+
+fn check_update_ttl(ttl: u64) -> Result<Option<Update>, String> {
     let url = format!("https://api.github.com/repos/{UPDATE_OWNER}/{UPDATE_REPO}/releases/latest");
-    let v = match github_json("update", 120, &url) {
+    let v = match github_json("update", ttl, &url) {
         Ok(v) => v,
         Err(e) if e.contains("Not found") => return Ok(None),
         Err(e) => return Err(e),

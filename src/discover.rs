@@ -24,6 +24,8 @@ pub struct Pick {
     pub stars: u64,
     pub blocker: String,
     pub tier: String,
+    /// Why it cannot be used (taken down, archived, repository gone); such entries are listed under "All" only.
+    pub off: Option<String>,
 }
 
 #[derive(Clone)]
@@ -135,15 +137,22 @@ pub fn fetch() -> Result<Tracker, String> {
             let note: String = s(&e["nuked"]["note"]).chars().take(220).collect();
             taken.push((repo.to_lowercase(), format!("{} {}", s(&e["nuked"]["at"]), note).trim().to_string()));
         }
-        if !safe_repo(&repo) || !e["nuked"].is_null() {
-            continue;
-        }
-        if e["stats"]["missing"].as_bool().unwrap_or(false) || e["stats"]["archived"].as_bool().unwrap_or(false) {
-            continue;
-        }
+        let off = if !e["nuked"].is_null() {
+            Some("Taken down".to_string())
+        } else if e["stats"]["missing"].as_bool().unwrap_or(false) {
+            Some("Repository no longer exists".to_string())
+        } else if e["stats"]["archived"].as_bool().unwrap_or(false) {
+            Some("Archived".to_string())
+        } else if !safe_repo(&repo) {
+            Some("No public repository".to_string())
+        } else {
+            None
+        };
+        let repo = if safe_repo(&repo) { repo } else { String::new() };
         picks.push(Pick {
+            off,
             id: s(&e["id"]),
-            name: s(&e["name"]),
+            name: { let n = s(&e["name"]); if n.is_empty() { s(&e["id"]) } else { n } },
             repo,
             summary: s(&e["summary"]).chars().take(300).collect(),
             gpus: e["gpu"].as_array().map(|a| a.iter().map(s).collect()).unwrap_or_default(),
@@ -206,10 +215,24 @@ pub fn rank(t: &Tracker, vendor: Option<&str>) -> Vec<(f32, Pick)> {
     rank_n(t, vendor, 6)
 }
 
+/// Everything the tracker lists: usable projects by score first, unusable ones (taken down, archived, gone) last.
+pub fn rank_all(t: &Tracker) -> Vec<(f32, Pick)> {
+    let mut v = rank_n(t, None, usize::MAX);
+    let seen: Vec<String> = v.iter().map(|(_, p)| p.id.clone()).collect();
+    let mut rest: Vec<(f32, Pick)> = t.picks.iter().filter(|p| p.off.is_none() && !seen.contains(&p.id)).map(|p| (0.0, p.clone())).collect();
+    rest.sort_by(|a, b| b.1.stars.cmp(&a.1.stars));
+    v.extend(rest);
+    let mut off: Vec<(f32, Pick)> = t.picks.iter().filter(|p| p.off.is_some()).map(|p| (0.0, p.clone())).collect();
+    off.sort_by(|a, b| b.1.stars.cmp(&a.1.stars));
+    v.extend(off);
+    v
+}
+
 pub fn rank_n(t: &Tracker, vendor: Option<&str>, limit: usize) -> Vec<(f32, Pick)> {
     let mut v: Vec<(f32, Pick)> = t
         .picks
         .iter()
+        .filter(|p| p.off.is_none())
         .filter(|p| match vendor {
             None => true,
             Some(v) => p.gpus.iter().any(|g| g.eq_ignore_ascii_case(v)),
@@ -310,31 +333,41 @@ impl App {
                 label(ui, "Press Refresh to try again.", 12.5, MUTED);
             }
             Some(Ok(tr)) => {
-                let picks = rank_n(tr, vendor, 80);
-                let top: Vec<Pick> = picks.iter().take(10).map(|(_, p)| p.clone()).collect();
+                let picks = if self.disc_v == 3 { rank_all(tr) } else { rank_n(tr, vendor, 80) };
+                let top: Vec<Pick> = picks.iter().filter(|(_, p)| p.off.is_none()).take(10).map(|(_, p)| p.clone()).collect();
                 if add_top {
                     add_many = top;
                 }
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     if picks.is_empty() {
-                        label(ui, "No active public project matches your GPU right now.", 14.0, MUTED);
+                        label(ui, "No active public project matches this filter right now. Try All.", 14.0, MUTED);
                     }
                     for (n, (score, p)) in picks.iter().enumerate() {
                         glass().show(ui, |ui| {
                             ui.set_width(ui.available_width() - 4.0);
+                            if p.off.is_some() {
+                                ui.set_opacity(0.55);
+                            }
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(format!("#{}", n + 1)).font(black(22.0)).color(if n == 0 { PINK } else { MUTED }));
+                                let (lr, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
+                                generic_logo(ui, &p.name, lr, 10);
+                                ui.label(egui::RichText::new(format!("#{}", n + 1)).font(black(22.0)).color(if n == 0 && p.off.is_none() { PINK } else { MUTED }));
                                 ui.vertical(|ui| {
                                     strong(ui, &p.name, 19.0);
                                     label(ui, &p.repo, 12.0, MUTED);
                                 });
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    label(ui, &format!("match score {:.0}", score * 100.0), 12.0, MUTED);
+                                    if p.off.is_none() && *score > 0.0 {
+                                        label(ui, &format!("match score {:.0}", score * 100.0), 12.0, MUTED);
+                                    }
                                 });
                             });
                             ui.add_space(6.0);
                             ui.horizontal_wrapped(|ui| {
-                                if n == 0 {
+                                if let Some(o) = &p.off {
+                                    chip(ui, o, BAD);
+                                }
+                                if n == 0 && p.off.is_none() {
                                     chip(ui, "Best match", PINK);
                                 }
                                 if self.new_ids.contains(&p.repo.to_lowercase()) {
@@ -359,8 +392,12 @@ impl App {
                             }
                             ui.add_space(10.0);
                             ui.horizontal(|ui| {
-                                if button(ui, "Open on GitHub", vec2(160.0, 36.0), Kind::Ghost, true).clicked() {
+                                if !p.repo.is_empty() && button(ui, "Open on GitHub", vec2(160.0, 36.0), Kind::Ghost, true).clicked() {
                                     ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}", p.repo)));
+                                }
+                                if p.off.is_some() || p.repo.is_empty() {
+                                    label(ui, "Not available to add: shown so the list is complete.", 12.0, MUTED);
+                                    return;
                                 }
                                 match repos::index_of_repo(&p.repo) {
                                     Some(_) => {
@@ -383,7 +420,7 @@ impl App {
                     label(
                         ui,
                         &format!(
-                            "{} projects tracked, {} public and active for your hardware. Updated {}. Foxhound is also in this launcher but is not tracked by PortWatch.",
+                            "{} projects tracked, {} shown. Updated {}. Foxhound is also in this launcher but is not tracked by PortWatch.",
                             tr.total,
                             picks.len(),
                             tr.updated.chars().take(10).collect::<String>()

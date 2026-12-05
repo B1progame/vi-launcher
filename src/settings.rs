@@ -267,12 +267,12 @@ impl App {
             self.checking = true;
             let tx = self.tx.clone();
             self.toast("Checking for updates");
-            std::thread::spawn(move || match net::check_update() {
+            std::thread::spawn(move || match net::check_update_now() {
                 Ok(Some(u)) => {
                     let _ = tx.send(Msg::Update(Some(u)));
                 }
                 Ok(None) => {
-                    let _ = tx.send(Msg::Toast("You are on the latest version".into()));
+                    let _ = tx.send(Msg::Toast(format!("You are on the latest version ({})", env!("CARGO_PKG_VERSION"))));
                 }
                 Err(e) => {
                     let _ = tx.send(Msg::Toast(format!("Update check failed: {e}")));

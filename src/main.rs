@@ -570,7 +570,7 @@ impl App {
                 Msg::Tracker(r) => {
                     self.tracker_loading = false;
                     if let Ok(tr) = &r {
-                        let ids: Vec<String> = tr.picks.iter().map(|p| p.repo.to_lowercase()).collect();
+                        let ids: Vec<String> = tr.picks.iter().filter(|p| p.off.is_none()).map(|p| p.repo.to_lowercase()).collect();
                         if !self.cfg.seen_tracker.is_empty() {
                             let fresh: Vec<String> = ids.iter().filter(|i| !self.cfg.seen_tracker.contains(i)).cloned().collect();
                             if !fresh.is_empty() {
