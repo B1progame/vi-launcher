@@ -66,7 +66,7 @@ impl App {
                     let tag = self.cfg.active_tag.get(&repos::get(i).id).cloned();
                     let b = &self.builds[i];
                     match (&tag, self.active_exists(i), b.releases.first()) {
-                        (Some(tg), true, _) => (format!("{tg} installed"), GOOD),
+                        (Some(tg), true, _) => (format!("{} installed", version_name(tg)), GOOD),
                         (_, _, Some(rel)) => (format!("{} available", rel.tag), MUTED),
                         _ if b.loading => ("Checking GitHub".to_string(), MUTED),
                         _ => ("Open Builds to install".to_string(), WARN),
@@ -273,7 +273,7 @@ impl App {
         let upd = active.as_ref().and_then(|(i, _)| self.build_update(*i).map(|n| (*i, n)));
         let hint = match (&active, &upd) {
             (Some((i, _)), Some((_, n))) => format!("{}: update available ({n})", repos::get(*i).title),
-            (Some((i, tag)), None) => format!("Starts {} {}", repos::get(*i).title, tag),
+            (Some((i, tag)), None) => format!("Starts {}: {}", repos::get(*i).title, version_name(tag)),
             _ => "Install a build first on the Builds page".to_string(),
         };
         p.text(pos2(c.right() + 1.0, db - 151.0), Align2::RIGHT_TOP, &hint, FontId::proportional(12.5), Color32::from_black_alpha((200.0 * btn_k) as u8));

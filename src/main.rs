@@ -126,6 +126,14 @@ fn update_for(cfg: &Config, b: &BuildState, repo_id: &str) -> Option<String> {
     (&latest.tag != installed).then(|| latest.tag.clone())
 }
 
+/// Plain words for a version tag: "src-1a2b3c4" is a program compiled on this PC, anything else a release download.
+fn version_name(tag: &str) -> String {
+    match tag.strip_prefix("src-") {
+        Some(sha) => format!("Own build {sha}"),
+        None => format!("Release {tag}"),
+    }
+}
+
 const TITLE_H: f32 = 58.0;
 
 enum Msg {
@@ -175,6 +183,8 @@ struct BuildState {
     src: Option<SrcState>,
     releases: Vec<Release>,
     installed: Vec<bool>,
+    /// Versions compiled from source that are on disk (they are not in the release list).
+    own: Vec<String>,
     loading: bool,
     error: Option<String>,
     sel: usize,
@@ -484,7 +494,18 @@ impl App {
     }
 
     fn refresh_installed(&mut self, i: usize) {
+        let repo = repos::get(i);
         let b = &mut self.builds[i];
+        b.own = std::fs::read_dir(net::build_dir(&repo.id, "x").parent().unwrap_or(std::path::Path::new("")))
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|e| {
+                        let n = e.file_name().to_string_lossy().to_string();
+                        (n.starts_with("src-") && net::find_exe(&e.path(), &repo.exes).is_some()).then_some(n)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         b.installed = b
             .releases
             .iter()
@@ -513,7 +534,10 @@ impl App {
                             self.refresh_installed(i);
                             self.maybe_auto_update(i);
                         }
-                        Err(e) => self.builds[i].error = Some(e),
+                        Err(e) => {
+                            self.builds[i].error = Some(e);
+                            self.refresh_installed(i);
+                        }
                     }
                 }
                 Msg::Progress(i, f, s) => self.builds[i].progress = Some((f, s)),
@@ -969,6 +993,58 @@ impl App {
                         chip(ui, "TAKEN DOWN", BAD);
                         label(ui, &format!("This project was taken down (copyright notice). {} Installing and building are turned off.", taken.clone().unwrap_or_default()), 12.5, BAD);
                     }
+                    // one box that says which of the downloaded or compiled versions actually starts
+                    let have: Vec<String> = b
+                        .own
+                        .iter()
+                        .cloned()
+                        .chain(b.releases.iter().enumerate().filter(|(k, _)| b.installed.get(*k).copied().unwrap_or(false)).map(|(_, r)| r.tag.clone()))
+                        .collect();
+                    if !have.is_empty() {
+                        let chosen = self.cfg.active_repo == repo.id;
+                        let current = self.cfg.active_tag.get(&repo.id).cloned().filter(|c| have.contains(c));
+                        ui.add_space(8.0);
+                        egui::Frame::new()
+                            .fill(Color32::from_white_alpha(8))
+                            .stroke(Stroke::new(1.0, if chosen && current.is_some() { alpha(GOOD, 120) } else { Color32::from_white_alpha(26) }))
+                            .corner_radius(CornerRadius::same(12))
+                            .inner_margin(egui::Margin::same(12))
+                            .show(ui, |ui| {
+                                ui.set_width(560.0);
+                                match (&current, chosen) {
+                                    (Some(c), true) => {
+                                        label(ui, "Play starts this version:", 12.5, MUTED);
+                                        strong(ui, &version_name(c), 19.0);
+                                    }
+                                    _ => {
+                                        label(ui, "Play does not start this project right now:", 12.5, MUTED);
+                                        strong(ui, "Choose a version below to use it", 16.0);
+                                    }
+                                }
+                                ui.add_space(6.0);
+                                for tag in &have {
+                                    ui.horizontal(|ui| {
+                                        let own = tag.starts_with("src-");
+                                        let in_use = chosen && current.as_ref() == Some(tag);
+                                        chip(ui, if own { "BUILT ON THIS PC" } else { "RELEASE DOWNLOAD" }, if own { ORANGE } else { crate::stats::SKY });
+                                        label(ui, tag.strip_prefix("src-").map(|s| format!("commit {s}")).as_deref().unwrap_or(tag), 13.0, TEXT);
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if button(ui, "Folder", vec2(80.0, 30.0), Kind::Ghost, true).clicked() {
+                                                open_path(&net::build_dir(&repo.id, tag));
+                                            }
+                                            if in_use {
+                                                chip(ui, "IN USE", GOOD);
+                                            } else if button(ui, "Use this", vec2(100.0, 30.0), Kind::Primary, true).clicked() {
+                                                activate = Some((i, tag.clone()));
+                                            }
+                                        });
+                                    });
+                                }
+                                if have.iter().any(|t| t.starts_with("src-")) {
+                                    label(ui, "A build made on this PC holds only the compiled program. A release download can ship extra files the project needs.", 11.5, MUTED);
+                                }
+                            });
+                    }
                     ui.add_space(6.0);
                     if let Some(newer) = update_for(&self.cfg, b, &repo.id) {
                         if b.progress.is_none() && b.src.is_none() {
@@ -989,7 +1065,7 @@ impl App {
                     } else {
                         let sel_txt = |b: &BuildState, k: usize| {
                             let r = &b.releases[k];
-                            format!("{}   ·   {}{}{}", r.tag, r.published, if r.prerelease { "   (pre-release)" } else { "" }, if b.installed.get(k).copied().unwrap_or(false) { "   (installed)" } else { "" })
+                            format!("{}   ·   {}{}{}", r.tag, r.published, if r.prerelease { "   (pre-release)" } else { "" }, if b.installed.get(k).copied().unwrap_or(false) { "   (downloaded)" } else { "" })
                         };
                         let mut sel = b.sel.min(b.releases.len() - 1);
                         ui.horizontal(|ui| {
@@ -1033,7 +1109,7 @@ impl App {
                                 if ib.clicked() {
                                     install = Some(i);
                                 }
-                                if installed && !is_active && button(ui, "Use this build", vec2(150.0, 40.0), Kind::Ghost, true).clicked() {
+                                if installed && !is_active && button(ui, "Use this release", vec2(160.0, 40.0), Kind::Ghost, true).clicked() {
                                     activate = Some((i, rel.tag.clone()));
                                 }
                                 if installed && button(ui, "Open folder", vec2(130.0, 40.0), Kind::Ghost, true).clicked() {
@@ -1088,7 +1164,7 @@ impl App {
                         if let Some((ok, h)) = &b.verify {
                             ui.add_space(6.0);
                             if *ok {
-                                chip(ui, "Last install: SHA-256 verified", GOOD);
+                                chip(ui, "Release download: SHA-256 verified", GOOD);
                             } else {
                                 chip(ui, &format!("Last install: no published hash, got {}...", &h[..12]), WARN);
                             }
@@ -1119,13 +1195,13 @@ impl App {
                             src_stop = Some(i);
                         }
                     } else {
-                        let built = b.head.as_ref().map(|h| self.cfg.active_tag.get(&repo.id).map(|t| t == &format!("src-{}", h.sha)).unwrap_or(false)).unwrap_or(false);
+                        let built = b.head.as_ref().map(|h| b.own.contains(&format!("src-{}", h.sha))).unwrap_or(false);
                         ui.horizontal(|ui| {
                             if button(ui, "Build newest from source", vec2(250.0, 40.0), Kind::Ghost, b.head.is_some() && !blocked).clicked() {
                                 src_ask = Some(i);
                             }
                             if built {
-                                chip(ui, "Newest commit is built and active", GOOD);
+                                chip(ui, "The newest commit is already built", GOOD);
                             }
                         });
                         label(ui, "Needs Git, Rust and the Visual Studio C++ build tools. Takes 10 to 30 minutes the first time.", 12.0, MUTED);

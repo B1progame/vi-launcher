@@ -70,7 +70,7 @@ impl App {
             Some((i, tag)) => {
                 let (l2, c2) = match self.build_update(i) {
                     Some(n) => (format!("Update available: {n}"), ORANGE),
-                    None => (format!("{tag}  ·  {txt}"), tcol),
+                    None => (format!("{}  ·  {txt}", version_name(&tag)), tcol),
                 };
                 (Some(i), repos::get(i).title.clone(), l2, c2)
             }
