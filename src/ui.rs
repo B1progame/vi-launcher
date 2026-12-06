@@ -381,15 +381,33 @@ pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bo
     if !enabled {
         p.rect_filled(rr, rad, Color32::from_white_alpha(10));
     } else if kind == Kind::Primary {
-        p.rect_filled(rr, rad, lerp_color(PINK, ORANGE, 0.3 * hov));
+        brand_fill(p, rr, rad);
+        p.rect_filled(rr, rad, Color32::from_white_alpha((26.0 * hov) as u8));
     } else {
-        p.rect_filled(rr, rad, Color32::from_rgba_unmultiplied(10, 8, 20, 150));
-        p.rect_filled(rr, rad, Color32::from_white_alpha((8.0 + 14.0 * hov) as u8));
-        p.rect_stroke(rr, rad, Stroke::new(1.0, Color32::from_white_alpha((36.0 + 34.0 * hov) as u8)), StrokeKind::Inside);
+        p.rect_filled(rr, rad, Color32::from_rgba_unmultiplied(10, 8, 20, 170));
+        p.rect_filled(rr, rad, alpha(PINK, (22.0 + 38.0 * hov) as u8));
+        p.rect_stroke(rr, rad, Stroke::new(1.0, alpha(PINK, (110.0 + 100.0 * hov) as u8)), StrokeKind::Inside);
     }
     let font = bold(if big { 17.0 } else { 13.5 });
     p.text(rr.center(), Align2::CENTER_CENTER, text, font, if enabled { Color32::WHITE } else { Color32::from_gray(125) });
     if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+}
+
+/// The launcher's pink-to-orange, on a rounded rectangle.
+fn brand_fill(p: &Painter, r: Rect, rad: CornerRadius) {
+    let key = Id::new("brand_gradient");
+    let tex = match p.ctx().data(|d| d.get_temp::<TextureHandle>(key)) {
+        Some(t) => t,
+        None => {
+            let px: Vec<Color32> = (0..256).map(|x| lerp_color(PINK, ORANGE, x as f32 / 255.0 * 0.85)).collect();
+            let img = eframe::egui::ColorImage::new([256, 1], px);
+            let t = p.ctx().load_texture("brand_gradient", img, eframe::egui::TextureOptions::LINEAR);
+            p.ctx().data_mut(|d| d.insert_temp(key, t.clone()));
+            t
+        }
+    };
+    let uv = Rect::from_min_max(pos2(0.002, 0.0), pos2(0.998, 1.0));
+    p.add(eframe::egui::epaint::RectShape::filled(r, rad, Color32::WHITE).with_texture(tex.id(), uv));
 }
 
 /// A text-only action.
