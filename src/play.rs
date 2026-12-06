@@ -250,20 +250,40 @@ impl App {
                 if self.game.dir_ok { chip(ui, "Folder found", GOOD) } else { chip(ui, "Folder missing", BAD) }
             });
         });
-        // "GTA VI" letter by letter
-        let font = black(94.0);
+        // "GTA VI" letter by letter: a sunset running through VI, both words lifted off the art by a deep edge
+        let font = black(96.0);
+        const WHITE_STOPS: [Color32; 3] = [Color32::from_rgb(255, 255, 255), Color32::from_rgb(250, 244, 255), Color32::from_rgb(196, 178, 232)];
+        const SUNSET: [Color32; 4] = [Color32::from_rgb(255, 221, 120), Color32::from_rgb(255, 140, 76), Color32::from_rgb(255, 55, 140), Color32::from_rgb(150, 62, 220)];
         let mut x = c.left() - 2.0;
         for (n, ch) in ["G", "T", "A", " ", "V", "I"].iter().enumerate() {
             let k = rv(0.2 + n as f32 * 0.14);
             let g = p.layout_no_wrap(ch.to_string(), font.clone(), TEXT);
-            let col = if n >= 4 { PINK } else { TEXT };
-            let pos = pos2(x, db - 146.0 + (1.0 - k) * 26.0);
-            p.text(pos + vec2(3.0, 5.0), Align2::LEFT_TOP, ch, font.clone(), Color32::from_black_alpha((120.0 * k) as u8));
-            p.text(pos, Align2::LEFT_TOP, ch, font.clone(), alpha(col, (255.0 * k) as u8));
+            let pos = pos2(x, db - 154.0 + (1.0 - k) * 26.0);
+            let a = (255.0 * k) as u8;
+            // soft drop, then the solid edge
+            p.text(pos + vec2(9.0, 13.0), Align2::LEFT_TOP, ch, font.clone(), Color32::from_black_alpha((70.0 * k) as u8));
+            let edge = if n >= 4 { Color32::from_rgb(74, 12, 78) } else { Color32::from_rgb(38, 20, 66) };
+            for d in (1..=5).rev() {
+                p.text(pos + vec2(d as f32 * 0.8, d as f32), Align2::LEFT_TOP, ch, font.clone(), alpha(edge, a));
+            }
+            gradient_glyph(&p, pos, g.clone(), if n >= 4 { &SUNSET } else { &WHITE_STOPS }, k);
             x += g.size().x;
         }
-        p.text(pos2(c.left() + 2.0, db - 22.0), Align2::LEFT_TOP, "Choose a build, launch it, watch it run.", FontId::proportional(14.5), alpha(Color32::from_gray(200), (255.0 * rv(1.25)) as u8));
-
+        // the line under it: a short sunset rule and spaced capitals
+        let k = rv(1.25);
+        let ly = db - 14.0;
+        for i in 0..44 {
+            let f = i as f32 / 43.0;
+            p.rect_filled(Rect::from_min_size(pos2(c.left() + 2.0 + i as f32, ly - 1.5), vec2(1.0, 3.0)), CornerRadius::ZERO, alpha(lerp_color(PINK, ORANGE, f), (255.0 * k) as u8));
+        }
+        let mut tx = c.left() + 58.0;
+        for ch in "CHOOSE A BUILD  /  LAUNCH IT  /  WATCH IT RUN".chars() {
+            let col = if ch == '/' { PINK } else { Color32::from_gray(222) };
+            let g = p.layout_no_wrap(ch.to_string(), bold(11.5), col);
+            p.text(pos2(tx + 1.0, ly + 1.0), Align2::LEFT_CENTER, ch, bold(11.5), Color32::from_black_alpha((200.0 * k) as u8));
+            p.text(pos2(tx, ly), Align2::LEFT_CENTER, ch, bold(11.5), alpha(col, (255.0 * k) as u8));
+            tx += g.size().x + 1.8;
+        }
 
         // launch
         let rx = c.right() - 290.0;
@@ -409,5 +429,21 @@ impl App {
         if do_launch {
             self.launch();
         }
+    }
+}
+
+/// A glyph filled with a top-to-bottom gradient, drawn as thin horizontal bands of the same letter.
+fn gradient_glyph(p: &egui::Painter, pos: egui::Pos2, g: std::sync::Arc<egui::Galley>, stops: &[Color32], opacity: f32) {
+    const BANDS: usize = 40;
+    let h = g.size().y;
+    let step = h / BANDS as f32;
+    let clip = p.clip_rect();
+    for i in 0..BANDS {
+        let band = Rect::from_min_max(pos2(pos.x - 4.0, pos.y + i as f32 * step), pos2(pos.x + g.size().x + 4.0, pos.y + (i + 1) as f32 * step));
+        // the capitals occupy the middle of the line, so the colours are spread over that part
+        let f = (((i as f32 + 0.5) / BANDS as f32 - 0.24) / 0.54).clamp(0.0, 1.0) * (stops.len() - 1) as f32;
+        let j = (f as usize).min(stops.len() - 2);
+        let col = lerp_color(stops[j], stops[j + 1], f - j as f32);
+        p.with_clip_rect(band.intersect(clip)).galley_with_override_text_color(pos, g.clone(), alpha(col, (255.0 * opacity) as u8));
     }
 }
