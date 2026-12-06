@@ -465,42 +465,32 @@ impl App {
         let mut add: Option<Pick> = None;
         let mut add_many: Vec<Pick> = Vec::new();
 
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                strong(ui, "Discover", 30.0);
-                match (&gpu_name, vendor) {
-                    (Some(n), Some(v)) => label(ui, &format!("Builds made for {v} cards, ranked for your {n}"), 14.0, MUTED),
-                    (Some(_), None) => label(ui, "Every vendor, ranked by match score", 14.0, MUTED),
-                    _ => label(ui, "Reading your GPU...", 14.0, MUTED),
-                }
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if button(ui, "Refresh", vec2(100.0, 34.0), Kind::Ghost, !self.tracker_loading).clicked() {
-                    refresh = true;
-                }
-            });
-        });
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        strong(ui, "Discover", 30.0);
+        match (&gpu_name, vendor) {
+            (Some(n), Some(v)) => label(ui, &format!("Builds that run on {v} cards, ranked like PortWatch. Your card: {n}"), 13.5, MUTED),
+            (Some(_), None) => label(ui, "Every project on PortWatch, best first", 13.5, MUTED),
+            _ => label(ui, "Reading your GPU...", 13.5, MUTED),
+        }
+        ui.add_space(12.0);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             for (k, name) in [(1u8, "NVIDIA"), (2, "AMD"), (3, "All")] {
-                let sel = self.disc_v == k;
-                if button(ui, name, vec2(92.0, 32.0), if sel { Kind::Primary } else { Kind::Ghost }, true).clicked() {
+                if compact(ui, name, self.disc_v == k, true).clicked() {
                     self.disc_v = k;
                 }
             }
-            ui.add_space(10.0);
-            if button(ui, "Add the top 10", vec2(150.0, 32.0), Kind::Ghost, self.tracker.as_ref().map(|t| t.is_ok()).unwrap_or(false)).clicked() {
-                add_top = true;
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if quiet(ui, "Refresh", MUTED, !self.tracker_loading).clicked() {
+                    refresh = true;
+                }
+                if quiet(ui, "Add the top 10", MUTED, self.tracker.as_ref().map(|t| t.is_ok()).unwrap_or(false)).clicked() {
+                    add_top = true;
+                }
+            });
         });
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            label(ui, "Data: the PortWatch VI community tracker (portwatch-vi.xyz). Figures are reports from the community unless marked verified, and not checked by this launcher.", 12.0, MUTED);
-        });
-        ui.add_space(8.0);
-        glass().show(ui, |ui| {
-            ui.set_width(ui.available_width() - 4.0);
-            label(ui, "Beware of fake \"GTA VI PC installers\". The tracker lists dozens of copycat repositories that ship malware. Only use projects whose source you can read, and check release checksums.", 12.5, WARN);
+            label(ui, "Community reports from portwatch-vi.xyz, not checked by this launcher. Fake \"GTA VI PC installers\" with malware are common: only use projects whose source you can read.", 12.0, MUTED);
         });
         if let Some(Ok(tr)) = &self.tracker {
             if let Some(o) = &tr.offline {
@@ -530,36 +520,32 @@ impl App {
                         glass().show(ui, |ui| {
                             ui.set_width(ui.available_width() - 4.0);
                             if p.off.is_some() {
-                                ui.set_opacity(0.55);
+                                ui.multiply_opacity(0.55);
                             }
-                            ui.horizontal(|ui| {
-                                let (lr, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
-                                match avatar_tex(ui.ctx(), &p.repo) {
-                                    Some(t) => {
-                                        ui.put(lr, egui::Image::new((t.id(), lr.size())).corner_radius(10));
-                                    }
-                                    None => generic_logo(ui, &p.name, lr, 10),
-                                }
-                                ui.label(egui::RichText::new(format!("#{}", n + 1)).font(black(22.0)).color(if n == 0 && p.off.is_none() { PINK } else { MUTED }));
-                                ui.vertical(|ui| {
-                                    strong(ui, &p.name, 19.0);
-                                    label(ui, &p.repo, 12.0, MUTED);
-                                });
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let sub = if p.repo.is_empty() { "No public repository".to_string() } else { p.repo.clone() };
+                            card_header(
+                                ui,
+                                &format!("{}.  {}", n + 1, p.name),
+                                &sub,
+                                150.0,
+                                |ui, lr| match avatar_tex(ui.ctx(), &p.repo) {
+                                    Some(t) => egui::Image::new((t.id(), lr.size())).corner_radius(11).paint_at(ui, lr),
+                                    None => generic_logo(ui, &p.name, lr, 11),
+                                },
+                                |ui| {
+                                    let (r, _) = ui.allocate_exact_size(vec2(150.0, 46.0), Sense::hover());
+                                    let q = ui.painter();
                                     if p.off.is_none() && p.counts {
-                                        ui.vertical(|ui| {
-                                            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                                                ui.label(egui::RichText::new(format!("{:.1}%", p.lab)).font(black(26.0)).color(TEXT));
-                                                label(ui, "Playable", 12.0, MUTED);
-                                            });
-                                        });
+                                        q.text(r.right_top() + vec2(0.0, 0.0), Align2::RIGHT_TOP, format!("{:.1}%", p.lab), black(24.0), TEXT);
+                                        q.text(r.right_bottom(), Align2::RIGHT_BOTTOM, "Playable", FontId::proportional(12.0), MUTED);
                                     } else if p.off.is_none() && *score > 0.0 {
-                                        label(ui, "Waiting for testers", 12.0, MUTED);
+                                        q.text(r.right_center(), Align2::RIGHT_CENTER, "Waiting for testers", FontId::proportional(12.0), MUTED);
                                     }
-                                });
-                            });
-                            ui.add_space(6.0);
+                                },
+                            );
+                            ui.add_space(10.0);
                             ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 14.0;
                                 if let Some(o) = &p.off {
                                     chip(ui, o, BAD);
                                 }
@@ -567,60 +553,57 @@ impl App {
                                     chip(ui, "Best match", PINK);
                                 }
                                 if self.new_ids.contains(&p.repo.to_lowercase()) {
-                                    chip(ui, "New on PortWatch", ORANGE);
+                                    chip(ui, "New", ORANGE);
                                 }
+                                let mut fact = |ui: &mut Ui, text: String, color: Color32| {
+                                    let g = ui.painter().layout_no_wrap(text, FontId::proportional(12.5), color);
+                                    let (r, _) = ui.allocate_exact_size(vec2(g.size().x, 21.0), Sense::hover());
+                                    ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, color);
+                                };
                                 if p.testers > 0 {
-                                    chip(ui, &format!("{} testers", p.testers), if p.testers >= 25 { GOOD } else { WARN });
+                                    fact(ui, format!("{} testers", p.testers), if p.testers >= 25 { TEXT } else { WARN });
                                 } else if p.verified {
-                                    chip(ui, "Verified by PortWatch", GOOD)
+                                    fact(ui, "Verified by PortWatch".into(), GOOD);
                                 } else {
-                                    chip(ui, "Self-reported", WARN)
+                                    fact(ui, "Self-reported".into(), WARN);
+                                }
+                                if p.fps > 0.0 {
+                                    fact(ui, format!("{:.0} fps", p.fps), TEXT);
                                 }
                                 if p.crashes > 0.0 {
-                                    chip(ui, &format!("{:.2} crashes an hour", p.crashes), MUTED);
-                                }
-                                let fcol = if p.fps >= 20.0 { GOOD } else if p.fps >= 8.0 { WARN } else { BAD };
-                                chip(ui, &format!("{:.0} fps reported", p.fps), fcol);
-                                if let Some(v) = vendor {
-                                    if p.gpus.iter().any(|g| g.eq_ignore_ascii_case(v)) {
-                                        chip(ui, &format!("Made for {v}"), TEXT);
-                                    }
+                                    fact(ui, format!("{:.2} crashes an hour", p.crashes), MUTED);
                                 }
                                 if !p.pushed.is_empty() {
-                                    chip(ui, &age_text(&p.pushed), MUTED);
+                                    fact(ui, age_text(&p.pushed), MUTED);
                                 }
                                 if p.stars > 0 {
-                                    chip(ui, &format!("{} stars", p.stars), MUTED);
+                                    fact(ui, format!("{} stars", p.stars), MUTED);
                                 }
                             });
-                            ui.add_space(6.0);
-                            label(ui, &p.summary, 13.0, TEXT);
+                            if p.tier != "lab" && !p.summary.is_empty() {
+                                ui.add_space(6.0);
+                                label(ui, &p.summary, 13.0, TEXT);
+                            }
                             if !p.blocker.is_empty() {
-                                ui.add_space(4.0);
-                                label(ui, &format!("Known issue: {}", p.blocker), 12.5, MUTED);
+                                ui.add_space(2.0);
+                                label(ui, &format!("Known issue: {}", p.blocker), 12.0, MUTED);
+                            }
+                            if p.repo.is_empty() {
+                                return;
                             }
                             ui.add_space(10.0);
-                            ui.horizontal(|ui| {
-                                if !p.repo.is_empty() && button(ui, "Open on GitHub", vec2(160.0, 36.0), Kind::Ghost, true).clicked() {
-                                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}", p.repo)));
-                                }
-                                if p.off.is_some() || p.repo.is_empty() {
-                                    label(ui, "Not available to add: shown so the list is complete.", 12.0, MUTED);
-                                    return;
-                                }
-                                match repos::index_of_repo(&p.repo) {
-                                    Some(_) => {
-                                        if button(ui, "Open in Builds", vec2(150.0, 36.0), Kind::Primary, true).clicked() {
+                            ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                if p.off.is_none() {
+                                    if repos::index_of_repo(&p.repo).is_some() {
+                                        if compact(ui, "Open in Builds", false, true).clicked() {
                                             goto = Some(Page::Builds);
                                         }
-                                        chip(ui, "In your launcher", GOOD);
+                                    } else if compact(ui, "Add to launcher", true, true).clicked() {
+                                        add = Some(p.clone());
                                     }
-                                    None => {
-                                        if button(ui, "Add to launcher", vec2(170.0, 36.0), Kind::Primary, true).clicked() {
-                                            add = Some(p.clone());
-                                        }
-                                        label(ui, "Adds it to Builds: install a release or build the newest source.", 12.0, MUTED);
-                                    }
+                                }
+                                if quiet(ui, "GitHub", MUTED, true).clicked() {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}", p.repo)));
                                 }
                             });
                         });

@@ -349,16 +349,10 @@ pub fn nav_icon(p: &Painter, kind: u8, c: egui::Pos2, col: Color32) {
 
 pub fn glass() -> egui::Frame {
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(14, 11, 28, 205))
-        .stroke(Stroke::new(1.0, Color32::from_white_alpha(26)))
-        .corner_radius(CornerRadius::same(16))
-        .inner_margin(Margin::same(18))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_black_alpha(110),
-        })
+        .fill(Color32::from_rgba_unmultiplied(15, 13, 26, 232))
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(16)))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(Margin::same(20))
 }
 
 pub fn label(ui: &mut Ui, text: &str, size: f32, color: Color32) {
@@ -376,68 +370,113 @@ pub enum Kind {
 }
 
 pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(
-        size,
-        if enabled { Sense::click() } else { Sense::hover() },
-    );
-    let id = Id::new(("btn", text, rect.min.x as i32, rect.min.y as i32));
+    let (r, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    let id = Id::new(("btn", text, r.min.x as i32, r.min.y as i32));
     let hov = ui.ctx().animate_bool_with_time(id, resp.hovered() && enabled, 0.14);
     let down = resp.is_pointer_button_down_on() && enabled;
+    let rr = if down { r.shrink(1.0) } else { r };
+    let big = size.y >= 50.0;
+    let rad = CornerRadius::same(if big { 12 } else { 8 });
     let p = ui.painter();
-    let r = rect.shrink(if down { 1.5 } else { -hov * 1.5 });
-    let rad = if kind == Kind::Primary { CornerRadius::same((r.height() / 2.0).min(255.0) as u8) } else { CornerRadius::same(10) };
-    match kind {
-        Kind::Primary => {
-            let (c0, c1) = if enabled {
-                (lerp_color(PINK, ORANGE, 0.25 * hov), lerp_color(PINK, ORANGE, 0.7 + 0.3 * hov))
-            } else {
-                (Color32::from_gray(66), Color32::from_gray(80))
-            };
-            if enabled {
-                for k in 1..4 {
-                    p.rect_filled(
-                        r.expand(k as f32 * (2.5 + 2.5 * hov)),
-                        CornerRadius::same((((r.height() / 2.0) + k as f32 * 3.0).min(255.0)) as u8),
-                        alpha(PINK, ((10.0 + 16.0 * hov) as u8) / k as u8),
-                    );
-                }
-            }
-            let rad_f = r.height() / 2.0;
-            if !enabled {
-                p.rect_filled(r, rad, Color32::from_gray(58));
-                p.rect_stroke(r, rad, Stroke::new(1.0, Color32::from_white_alpha(22)), StrokeKind::Inside);
-            } else {
-            p.circle_filled(pos2(r.left() + rad_f, r.center().y), rad_f, c0);
-            p.circle_filled(pos2(r.right() - rad_f, r.center().y), rad_f, c1);
-            hgradient(p, Rect::from_min_max(pos2(r.left() + rad_f, r.top()), pos2(r.right() - rad_f, r.bottom())), c0, c1);
-            }
-        }
-        Kind::Ghost => {
-            p.rect_filled(r, rad, Color32::from_rgba_unmultiplied(8, 5, 18, if enabled { 120 } else { 70 }));
-            p.rect_filled(r, rad, Color32::from_white_alpha((14.0 + 30.0 * hov) as u8));
-            p.rect_stroke(r, rad, Stroke::new(1.0, Color32::from_white_alpha((40.0 + 60.0 * hov) as u8)), StrokeKind::Inside);
-        }
-    }
-    p.text(
-        r.center(),
-        Align2::CENTER_CENTER,
-        text,
-        if kind == Kind::Primary { bold(17.0) } else { FontId::proportional(14.5) },
-        if enabled { Color32::WHITE } else { Color32::from_gray(150) },
-    );
-    if enabled {
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    if !enabled {
+        p.rect_filled(rr, rad, Color32::from_white_alpha(10));
+    } else if kind == Kind::Primary {
+        p.rect_filled(rr, rad, lerp_color(PINK, ORANGE, 0.3 * hov));
     } else {
-        resp
+        p.rect_filled(rr, rad, Color32::from_rgba_unmultiplied(10, 8, 20, 150));
+        p.rect_filled(rr, rad, Color32::from_white_alpha((8.0 + 14.0 * hov) as u8));
+        p.rect_stroke(rr, rad, Stroke::new(1.0, Color32::from_white_alpha((36.0 + 34.0 * hov) as u8)), StrokeKind::Inside);
     }
+    let font = bold(if big { 17.0 } else { 13.5 });
+    p.text(rr.center(), Align2::CENTER_CENTER, text, font, if enabled { Color32::WHITE } else { Color32::from_gray(125) });
+    if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+}
+
+/// A text-only action.
+pub fn quiet(ui: &mut Ui, text: &str, color: Color32, enabled: bool) -> Response {
+    let font = FontId::proportional(13.0);
+    let w = ui.painter().layout_no_wrap(text.to_string(), font.clone(), color).size().x;
+    let (r, resp) = ui.allocate_exact_size(vec2(w + 20.0, 30.0), if enabled { Sense::click() } else { Sense::hover() });
+    let hot = enabled && resp.hovered();
+    if hot {
+        ui.painter().rect_filled(r, CornerRadius::same(8), Color32::from_white_alpha(14));
+    }
+    let c = if !enabled { Color32::from_gray(100) } else if hot { TEXT } else { color };
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, font, c);
+    if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+}
+
+/// A compact filled (main action) or outlined button, as wide as its words.
+pub fn compact(ui: &mut Ui, text: &str, filled: bool, enabled: bool) -> Response {
+    let w = ui.painter().layout_no_wrap(text.to_string(), bold(13.5), TEXT).size().x;
+    button(ui, text, vec2((w + 32.0).max(76.0), 32.0), if filled { Kind::Primary } else { Kind::Ghost }, enabled)
+}
+
+/// For destructive actions: fills while the button is held and fires once when full. Letting go cancels.
+pub fn hold_button(ui: &mut Ui, key: &str, text: &str, enabled: bool) -> bool {
+    const SECS: f64 = 1.1;
+    let font = FontId::proportional(13.0);
+    let width = |ui: &Ui, s: &str| ui.painter().layout_no_wrap(s.to_string(), FontId::proportional(13.0), MUTED).size().x;
+    let w = width(ui, text).max(width(ui, "Keep holding")) + 24.0;
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), if enabled { Sense::click_and_drag() } else { Sense::hover() });
+    let id = Id::new(("hold", key));
+    let down = enabled && resp.is_pointer_button_down_on();
+    let now = ui.input(|i| i.time);
+    let (mut part, mut fire) = (0.0f32, false);
+    if down {
+        let (start, done) = ui.ctx().data(|d| d.get_temp::<(f64, bool)>(id)).unwrap_or((now, false));
+        part = ((now - start) / SECS).clamp(0.0, 1.0) as f32;
+        fire = part >= 1.0 && !done;
+        ui.ctx().data_mut(|d| d.insert_temp(id, (start, done || fire)));
+        ui.ctx().request_repaint();
+    } else {
+        ui.ctx().data_mut(|d| d.remove::<(f64, bool)>(id));
+    }
+    let hot = enabled && (resp.hovered() || down);
+    let rad = CornerRadius::same(8);
+    let p = ui.painter();
+    if hot {
+        p.rect_filled(r, rad, alpha(BAD, 20));
+    }
+    if part > 0.0 {
+        p.rect_filled(Rect::from_min_size(r.min, vec2(r.width() * part, r.height())), rad, alpha(BAD, 100));
+    }
+    let c = if !enabled { Color32::from_gray(100) } else if down { Color32::WHITE } else if hot { BAD } else { MUTED };
+    p.text(r.center(), Align2::CENTER_CENTER, if down { "Keep holding" } else { text }, font, c);
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Press and hold");
+    }
+    fire
+}
+
+/// The top of a card: logo, name and one line under it, all placed on the same grid, actions on the right.
+pub fn card_header(ui: &mut Ui, title: &str, sub: &str, right_w: f32, logo: impl FnOnce(&mut Ui, Rect), right: impl FnOnce(&mut Ui)) {
+    const H: f32 = 46.0;
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), H), Sense::hover());
+    logo(ui, Rect::from_min_size(r.min, vec2(H, H)));
+    let x = r.left() + H + 14.0;
+    let max_w = (r.right() - right_w - x - 12.0).max(120.0);
+    let line = |ui: &Ui, text: &str, font: FontId, color: Color32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(max_w);
+        ui.painter().layout_job(job)
+    };
+    let a = line(ui, title, bold(17.0), TEXT);
+    let b = line(ui, sub, FontId::proportional(12.5), MUTED);
+    // the two lines are centred on the logo together
+    let top = r.top() + (H - a.size().y - b.size().y - 1.0) / 2.0;
+    let ah = a.size().y;
+    ui.painter().galley(pos2(x, top), a, TEXT);
+    ui.painter().galley(pos2(x, top + ah + 1.0), b, MUTED);
+    let area = Rect::from_min_max(pos2(r.right() - right_w, r.top()), r.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::right_to_left(egui::Align::Center)), right);
 }
 
 pub fn chip(ui: &mut Ui, text: &str, color: Color32) {
-    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.0), color);
-    let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(24.0, 12.0), Sense::hover());
-    let rad = CornerRadius::same(8);
-    ui.painter().rect_filled(rect, rad, alpha(color, 28));
-    ui.painter().rect_stroke(rect, rad, Stroke::new(1.0, alpha(color, 90)), StrokeKind::Inside);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), color);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(18.0, 9.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(10, 8, 20, 190));
+    ui.painter().rect_filled(rect, CornerRadius::same(6), alpha(color, 24));
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
 }
 
@@ -541,4 +580,41 @@ fn make_logo_image(h: u32) -> eframe::egui::ColorImage {
         }
     }
     eframe::egui::ColorImage { size: [S, S], source_size: eframe::egui::vec2(S as f32, S as f32), pixels: px }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput};
+
+    fn frame(ctx: &Context, time: f64, events: Vec<Event>) -> bool {
+        let mut fired = false;
+        let input = RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 200.0))), ..Default::default() };
+        let _ = ctx.run_ui(input, |ui| fired |= hold_button(ui, "t", "Hold to delete", true));
+        fired
+    }
+
+    fn press(down: bool) -> Vec<Event> {
+        let pos = pos2(30.0, 20.0);
+        vec![Event::PointerMoved(pos), Event::PointerButton { pos, button: PointerButton::Primary, pressed: down, modifiers: Modifiers::NONE }]
+    }
+
+    #[test]
+    fn fires_once_only_after_a_full_hold() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        frame(&ctx, 0.0, vec![]);
+        // a quick click does nothing
+        assert!(!frame(&ctx, 0.1, press(true)));
+        assert!(!frame(&ctx, 0.3, press(false)));
+        // letting go early cancels, so the time does not add up
+        assert!(!frame(&ctx, 1.0, press(true)));
+        assert!(!frame(&ctx, 1.8, vec![]));
+        assert!(!frame(&ctx, 1.9, press(false)));
+        assert!(!frame(&ctx, 2.0, press(true)));
+        assert!(!frame(&ctx, 2.8, vec![]));
+        // a full hold fires exactly once
+        assert!(frame(&ctx, 3.2, vec![]));
+        assert!(!frame(&ctx, 4.5, vec![]));
+    }
 }

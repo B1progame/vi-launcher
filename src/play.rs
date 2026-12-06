@@ -84,17 +84,15 @@ impl App {
         let (rect0, resp) = ui.allocate_exact_size(vec2(330.0, 66.0), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(Id::new(("brow", key)), resp.hovered(), 0.14);
         let act = ui.ctx().animate_bool_with_time(Id::new(("browact", key)), active, 0.2);
-        let rect = rect0.translate(vec2(0.0, -2.0 * hov));
+        let rect = rect0;
         let p = ui.painter().clone();
-        let rad = CornerRadius::same(15);
+        let rad = CornerRadius::same(12);
+        p.rect_filled(rect, rad, Color32::from_rgba_unmultiplied(15, 13, 26, 232));
         if act > 0.0 {
-            for k in 1..4u8 {
-                p.rect_filled(rect.expand(k as f32 * 2.5), CornerRadius::same(15 + k * 2), alpha(PINK, ((20.0 * act) as u8) / k));
-            }
+            p.rect_filled(rect, rad, alpha(PINK, (16.0 * act) as u8));
         }
-        p.rect_filled(rect, rad, Color32::from_rgba_unmultiplied(14, 10, 30, (205.0 + 30.0 * hov) as u8));
-        p.line_segment([rect.left_top() + vec2(16.0, 1.0), rect.right_top() + vec2(-16.0, 1.0)], Stroke::new(1.0, Color32::from_white_alpha((34.0 + 30.0 * hov) as u8)));
-        p.rect_stroke(rect, rad, Stroke::new(1.0 + 0.6 * act, lerp_color(Color32::from_white_alpha(32), PINK, act.max(hov * 0.5))), egui::StrokeKind::Inside);
+        p.rect_filled(rect, rad, Color32::from_white_alpha((8.0 * hov) as u8));
+        p.rect_stroke(rect, rad, Stroke::new(1.0, lerp_color(Color32::from_white_alpha(18), alpha(PINK, 130), act)), egui::StrokeKind::Inside);
         let lr = Rect::from_min_size(rect.left_top() + vec2(11.0, 11.0), vec2(44.0, 44.0));
         match row.idx {
             Some(i) => self.repo_logo(ui, i, lr, 11),
@@ -138,7 +136,7 @@ impl App {
         let active = self.active();
         let mut set_active: Option<usize> = None;
         let mut add: Option<Row> = None;
-        strong(ui, "Best for your PC", 20.0);
+        strong(ui, "Best for your PC", 18.0);
         label(ui, "The builds that match your GPU best, from the community tracker. Click one to use it, or the + to add it to the list below.", 12.5, MUTED);
         ui.add_space(8.0);
         let rec = ui.horizontal(|ui| {
@@ -158,7 +156,7 @@ impl App {
         if all.len() > 2 {
             ui.add_space(8.0);
             let lbl = format!("{} all builds ({})", if self.more_open { "Hide" } else { "Show" }, all.len() - 2);
-            if button(ui, &lbl, vec2(190.0, 32.0), Kind::Ghost, true).clicked() {
+            if quiet(ui, &lbl, MUTED, true).clicked() {
                 self.more_open = !self.more_open;
             }
             if self.more_open {
