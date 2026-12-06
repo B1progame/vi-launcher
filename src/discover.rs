@@ -317,7 +317,7 @@ static AVATAR_ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::
 
 /// The project owner's GitHub picture, as the website shows it. Downloaded once (88 px) into the cache folder;
 /// until then, or if it cannot be fetched, the generated logo is used.
-fn avatar_tex(ctx: &egui::Context, repo: &str) -> Option<egui::TextureHandle> {
+pub fn avatar_tex(ctx: &egui::Context, repo: &str) -> Option<egui::TextureHandle> {
     let owner = repo.split('/').next().filter(|o| !o.is_empty() && safe_repo(repo))?.to_string();
     let key = egui::Id::new(("avatar", owner.to_lowercase()));
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {

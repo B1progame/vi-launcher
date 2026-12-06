@@ -54,7 +54,7 @@ impl App {
                 });
             }
         }
-        for i in 0..repos::len() {
+        for i in (0..repos::len()).filter(|i| !repos::hidden(*i)) {
             if !rows.iter().any(|r| r.idx == Some(i)) {
                 rows.push(row_from_repo(i));
             }

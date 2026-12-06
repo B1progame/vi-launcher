@@ -164,6 +164,8 @@ pub fn build_newest(
     // compile with the project's own documented command
     let mut crates = 0u32;
     step("Compiling", 0.1);
+    // compiler warnings are normal for these projects and read like failures, so they are left out of the log
+    let mut in_warning = false;
     let ok = {
         let mut counting = |l: String| {
             let t = l.trim_start();
@@ -171,7 +173,9 @@ pub fn build_newest(
                 crates += 1;
                 step(&format!("Compiling ({crates} crates so far)"), 0.1 + 0.8 * (1.0 - (-(crates as f32) / 260.0).exp()));
             }
-            log(l);
+            if shows_in_log(t, &mut in_warning) {
+                log(l);
+            }
         };
         let mut c;
         if repo.id == "foxhound" {
@@ -223,4 +227,35 @@ pub fn build_newest(
     }
     step("Done", 1.0);
     Ok(tag)
+}
+
+/// A warning block starts with "warning" and runs to the next blank line, progress line or error.
+fn shows_in_log(line: &str, in_warning: &mut bool) -> bool {
+    if line.starts_with("warning") {
+        *in_warning = true;
+        return false;
+    }
+    if *in_warning {
+        if line.is_empty() {
+            *in_warning = false;
+            return false;
+        }
+        if ["error", "Compiling", "Building", "Finished", "Downloaded", "Running"].iter().any(|w| line.starts_with(w)) {
+            *in_warning = false;
+            return true;
+        }
+        return false;
+    }
+    !line.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn warnings_are_hidden_errors_are_not() {
+        let mut w = false;
+        let lines = ["Compiling a v1", "warning: unused", "--> src/x.rs", "|", "= note: dead_code", "", "warning: `a` generated 1 warning", "Compiling b v1", "error[E0425]: nope", "--> src/y.rs"];
+        let shown: Vec<&str> = lines.iter().copied().filter(|l| super::shows_in_log(l, &mut w)).collect();
+        assert_eq!(shown, ["Compiling a v1", "Compiling b v1", "error[E0425]: nope", "--> src/y.rs"]);
+    }
 }

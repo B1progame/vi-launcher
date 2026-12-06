@@ -222,6 +222,7 @@ struct App {
     last_exit: Option<i32>,
     crash_note: Option<(String, String, Option<PathBuf>)>,
     pending_clean: Option<usize>,
+    pending_delete: Option<(usize, f32)>,
     welcome: bool,
     welcomed: bool,
     intro_exit: Option<f32>,
@@ -451,6 +452,7 @@ impl App {
             last_exit: None,
             crash_note: None,
             pending_clean: None,
+            pending_delete: None,
             welcome: false,
             welcomed: std::env::var("GTA6_PAGE").is_ok(),
             intro_exit: None,
@@ -494,6 +496,9 @@ impl App {
         while let Ok(m) = self.rx.try_recv() {
             match m {
                 Msg::Releases(i, r) => {
+                    if repos::hidden(i) {
+                        continue;
+                    }
                     self.builds[i].loading = false;
                     match r {
                         Ok(v) => {
@@ -743,7 +748,11 @@ impl App {
             return i;
         }
         let i = repos::add(owner, repo, title, tagline);
-        self.builds.push(BuildState { loading: true, ..Default::default() });
+        let fresh = BuildState { loading: true, ..Default::default() };
+        match self.builds.get_mut(i) {
+            Some(b) => *b = fresh,
+            None => self.builds.push(fresh),
+        }
         self.cfg.extra_repos.push(cfg::ExtraRepo { owner: owner.into(), repo: repo.into(), title: title.into(), tagline: tagline.chars().take(160).collect() });
         self.cfg.save();
         let (tx1, tx2) = (self.tx.clone(), self.tx.clone());
@@ -855,7 +864,7 @@ impl App {
             s.push_str(&format!("Frame generation: {}\n", sys::frame_gen_note(r.gpus.first())));
         }
         s.push_str("\nBuilds\n------\n");
-        for (i, r) in repos::all().iter().enumerate() {
+        for (i, r) in repos::all().iter().enumerate().filter(|(i, _)| !repos::hidden(*i)) {
             let tag = self.cfg.active_tag.get(&r.id).map(String::as_str).unwrap_or("not installed");
             s.push_str(&format!("{:<16}: {}  ({}/{})\n", r.title, tag, r.owner, r.repo));
             let _ = i;
@@ -888,13 +897,14 @@ impl App {
         let mut guide_open: Option<usize> = None;
         let mut roll: Option<usize> = None;
         let mut clean: Option<usize> = None;
+        let mut delete: Option<usize> = None;
         let mut args_changed = false;
         let mut src_stop: Option<usize> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             self.builds_recommended(ui);
             strong(ui, "Your builds", 20.0);
             ui.add_space(8.0);
-            let mut order: Vec<usize> = (0..repos::len()).collect();
+            let mut order: Vec<usize> = (0..repos::len()).filter(|k| !repos::hidden(*k)).collect();
             order.sort_by_key(|k| {
                 let r = repos::get(*k);
                 let key = format!("{}/{}", r.owner, r.repo).to_lowercase();
@@ -919,7 +929,7 @@ impl App {
                         let (lr, _) = ui.allocate_exact_size(vec2(62.0, 62.0), Sense::hover());
                         shell::repo_logo_with(&self.logos, ui, i, lr, 15);
                         ui.vertical(|ui| {
-                            ui.set_max_width((row_w - 62.0 - 250.0).max(280.0));
+                            ui.set_max_width((row_w - 62.0 - 390.0).max(280.0));
                             strong(ui, &repo.title, 22.0);
                             label(ui, &repo.tagline, 13.0, MUTED);
                         });
@@ -929,6 +939,20 @@ impl App {
                             }
                             if button(ui, "Refresh", vec2(90.0, 32.0), Kind::Ghost, !b.loading).clicked() {
                                 refresh = Some(i);
+                            }
+                            // built-in projects stay listed, so there is only something to delete once files exist
+                            if !repo.builtin || extras::has_files(&repo.id) {
+                                let pending = matches!(self.pending_delete, Some((k, at)) if k == i && t - at < 4.0);
+                                let idle = b.progress.is_none() && b.src.is_none();
+                                let (txt, w) = if pending { ("Click again to delete", 180.0) } else { ("Delete", 90.0) };
+                                let hint = if repo.builtin { "Delete its downloaded and built files" } else { "Delete its files and remove it from the launcher" };
+                                if button(ui, txt, vec2(w, 32.0), if pending { Kind::Primary } else { Kind::Ghost }, idle).on_hover_text(hint).clicked() {
+                                    if pending {
+                                        delete = Some(i);
+                                    } else {
+                                        self.pending_delete = Some((i, t));
+                                    }
+                                }
                             }
                         });
                     });
@@ -994,7 +1018,8 @@ impl App {
                         ui.add_space(10.0);
 
                         let installed = b.installed.get(sel).copied().unwrap_or(false);
-                        let is_active = self.cfg.active_tag.get(&repo.id) == Some(&rel.tag) && installed;
+                        // "Active" means the one the top bar and Play use, so it needs the project to be the chosen one too
+                        let is_active = self.cfg.active_repo == repo.id && self.cfg.active_tag.get(&repo.id) == Some(&rel.tag) && installed;
                         if let Some((f, s)) = &b.progress {
                             progress_bar(ui, Id::new(("pb", i)), *f, 430.0, t);
                             label(ui, s, 13.0, MUTED);
@@ -1127,6 +1152,10 @@ impl App {
         }
         if args_changed {
             self.cfg.save();
+        }
+        if let Some(i) = delete {
+            self.pending_delete = None;
+            self.delete_build(i);
         }
         if let Some(i) = guide_open {
             self.guide = Some(i);

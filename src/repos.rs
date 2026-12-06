@@ -16,6 +16,20 @@ pub struct Repo {
 
 static LIST: OnceLock<RwLock<Vec<Arc<Repo>>>> = OnceLock::new();
 
+/// Projects the user deleted this session. The list keeps its order (worker threads refer to it by index);
+/// after a restart they are simply not loaded again.
+static HIDDEN: RwLock<Vec<usize>> = RwLock::new(Vec::new());
+
+pub fn hide(i: usize) {
+    if let Ok(mut h) = HIDDEN.write() {
+        h.push(i);
+    }
+}
+
+pub fn hidden(i: usize) -> bool {
+    HIDDEN.read().map(|h| h.contains(&i)).unwrap_or(false)
+}
+
 fn defaults() -> Vec<Arc<Repo>> {
     vec![
         Arc::new(Repo {
@@ -56,7 +70,8 @@ pub fn all() -> Vec<Arc<Repo>> {
 }
 
 pub fn index_of_id(id: &str) -> Option<usize> {
-    list().read().ok()?.iter().position(|r| r.id == id)
+    list().read().ok()?.iter().enumerate()
+        .position(|(i, r)| r.id == id && !hidden(i))
 }
 
 /// "owner/name", case-insensitive.
@@ -66,7 +81,8 @@ pub fn index_of_repo(owner_repo: &str) -> Option<usize> {
         .read()
         .ok()?
         .iter()
-        .position(|r| format!("{}/{}", r.owner, r.repo).to_lowercase() == want)
+        .enumerate()
+        .position(|(i, r)| !hidden(i) && format!("{}/{}", r.owner, r.repo).to_lowercase() == want)
 }
 
 fn make_id(repo: &str) -> String {
@@ -79,6 +95,14 @@ fn make_id(repo: &str) -> String {
 /// Adds a project (or returns the existing one) and gives back its index.
 pub fn add(owner: &str, repo: &str, title: &str, tagline: &str) -> usize {
     if let Some(i) = index_of_repo(&format!("{owner}/{repo}")) {
+        return i;
+    }
+    // added again after being deleted: bring the old entry back
+    let want = format!("{owner}/{repo}").to_lowercase();
+    if let Some(i) = all().iter().position(|r| format!("{}/{}", r.owner, r.repo).to_lowercase() == want) {
+        if let Ok(mut h) = HIDDEN.write() {
+            h.retain(|x| *x != i);
+        }
         return i;
     }
     let mut l = list().write().expect("repo list");

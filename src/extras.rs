@@ -224,6 +224,42 @@ impl App {
         self.toast(format!("Removed {n} old version{}", if n == 1 { "" } else { "s" }));
     }
 
+    /// Delete a project's downloaded and built files. Projects you added are also removed from the list.
+    pub fn delete_build(&mut self, i: usize) {
+        let repo = repos::get(i);
+        if self.cfg.active_repo == repo.id && self.running() {
+            self.toast("Close the running build first, then delete it");
+            return;
+        }
+        // two projects with the same repository name share a folder; keep the files while the other one is listed
+        let shared = repos::all().iter().enumerate().any(|(k, r)| k != i && !repos::hidden(k) && r.id == repo.id);
+        if !shared {
+            for dir in build_folders(&repo.id) {
+                if dir.exists() && discard(&dir).is_err() {
+                    self.refresh_installed(i);
+                    self.toast("Some files are in use. Close the build and its folder, then try again");
+                    return;
+                }
+            }
+            self.cfg.active_tag.remove(&repo.id);
+            self.cfg.launch_args.remove(&repo.id);
+            if self.cfg.active_repo == repo.id {
+                self.cfg.active_repo.clear();
+            }
+        }
+        if repo.builtin {
+            self.builds[i].verify = None;
+            self.refresh_installed(i);
+            self.toast(format!("{}: files deleted", repo.title));
+        } else {
+            self.cfg.extra_repos.retain(|r| !(r.owner.eq_ignore_ascii_case(&repo.owner) && r.repo.eq_ignore_ascii_case(&repo.repo)));
+            repos::hide(i);
+            self.builds[i] = Default::default();
+            self.toast(format!("{} deleted", repo.title));
+        }
+        self.cfg.save();
+    }
+
     pub fn bench_history_card(&self, ui: &mut Ui) {
         let h = &self.cfg.bench_history;
         glass().show(ui, |ui| {
@@ -283,6 +319,49 @@ impl App {
         }
         if self.page == Page::Play && ctx.input(|i| i.key_pressed(egui::Key::Enter)) && self.active().is_some() && !self.was_running {
             self.launch();
+        }
+    }
+}
+
+fn build_folders(id: &str) -> [std::path::PathBuf; 2] {
+    [cfg::data_dir().join("builds").join(id), cfg::data_dir().join("src").join(id)]
+}
+
+pub fn has_files(id: &str) -> bool {
+    !id.is_empty() && build_folders(id).iter().any(|d| d.exists())
+}
+
+/// Renames the folder aside (instant, and fails if something in it is running), then deletes it in the
+/// background so a multi-gigabyte source build does not freeze the window.
+fn discard(dir: &std::path::Path) -> std::io::Result<()> {
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let aside = dir.with_file_name(format!("{name}.deleting-{stamp}"));
+    std::fs::rename(dir, &aside)?;
+    std::thread::spawn(move || {
+        if std::fs::remove_dir_all(&aside).is_err() {
+            // git keeps read-only files
+            clear_readonly(&aside);
+            let _ = std::fs::remove_dir_all(&aside);
+        }
+    });
+    Ok(())
+}
+
+fn clear_readonly(dir: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
+            clear_readonly(&e.path());
+        } else if kind.is_file() {
+            if let Ok(m) = e.metadata() {
+                let mut p = m.permissions();
+                if p.readonly() {
+                    p.set_readonly(false);
+                    let _ = std::fs::set_permissions(e.path(), p);
+                }
+            }
         }
     }
 }

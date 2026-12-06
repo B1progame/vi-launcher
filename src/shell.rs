@@ -13,7 +13,11 @@ pub fn repo_logo_with(logos: &Logos, ui: &mut Ui, i: usize, rect: Rect, radius: 
     if i < 2 {
         rounded_image(ui, &logos.forks[i], rect, radius, Color32::WHITE);
     } else {
-        generic_logo(ui, &repos::get(i).title, rect, radius);
+        let r = repos::get(i);
+        match crate::discover::avatar_tex(ui.ctx(), &format!("{}/{}", r.owner, r.repo)) {
+            Some(t) => egui::Image::new((t.id(), rect.size())).corner_radius(radius).paint_at(ui, rect),
+            None => generic_logo(ui, &r.title, rect, radius),
+        }
     }
 }
 
