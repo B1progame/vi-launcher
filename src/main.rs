@@ -227,6 +227,8 @@ struct App {
     tour: Option<tour::Tour>,
     stat_t: f32,
     intro_hold: Option<(usize, egui::ColorImage)>,
+    /// Big pictures wait here while the start film plays: sending one to the GPU takes up to 100 ms and the film would stutter.
+    late: std::collections::VecDeque<Msg>,
     was_min: bool,
     new_ids: Vec<String>,
     checking: bool,
@@ -434,7 +436,7 @@ impl App {
         let auto_bench = std::env::var("GTA6_BENCH").is_ok();
         let skip_intro = cfg.skip_intro;
         load_game_art(tx.clone(), cfg.game_dir.clone());
-        let (intro_n, intro_rx) = intro::start_decoder(skip_intro);
+        let (intro_n, intro_rx) = intro::start_decoder(skip_intro, cfg.intro_classic);
         let mut app = App {
             cfg,
             page,
@@ -466,6 +468,7 @@ impl App {
             tour: None,
             stat_t: 0.0,
             intro_hold: None,
+            late: Default::default(),
             was_min: false,
             new_ids: Vec::new(),
             checking: false,
@@ -528,9 +531,30 @@ impl App {
             .collect();
     }
 
+    fn apply_art(&mut self, ctx: &egui::Context, m: Msg) {
+        match m {
+            Msg::Image(img) => {
+                let n = self.bg.textures.len();
+                self.bg.textures.push(ctx.load_texture(format!("bg{n}"), img, egui::TextureOptions::LINEAR));
+            }
+            Msg::Splash(img) => self.bg.splash = Some(ctx.load_texture("splash", img, egui::TextureOptions::LINEAR)),
+            Msg::Cover(img) => self.logos.cover = ctx.load_texture("cover_game", img, egui::TextureOptions::LINEAR),
+            _ => {}
+        }
+    }
+
     fn pump(&mut self, ctx: &egui::Context) {
+        // pictures are uploaded once the light of the exit hides the screen, one per frame
+        let playing = !self.intro_done && self.intro_n > 0;
+        let hidden = self.intro_exit.map(|t0| self.now - t0 >= 0.4).unwrap_or(false);
+        if !playing || hidden {
+            if let Some(m) = self.late.pop_front() {
+                self.apply_art(ctx, m);
+            }
+        }
         while let Ok(m) = self.rx.try_recv() {
             match m {
+                Msg::Image(_) | Msg::Splash(_) | Msg::Cover(_) => self.late.push_back(m),
                 Msg::Releases(i, r) => {
                     if repos::hidden(i) {
                         continue;
@@ -602,12 +626,6 @@ impl App {
                     self.toast("Benchmark finished");
                 }
                 Msg::Sys(s) => self.sys = Some(s),
-                Msg::Image(img) => {
-                    let n = self.bg.textures.len();
-                    self.bg.textures.push(ctx.load_texture(format!("bg{n}"), img, egui::TextureOptions::LINEAR));
-                }
-                Msg::Splash(img) => self.bg.splash = Some(ctx.load_texture("splash", img, egui::TextureOptions::LINEAR)),
-                Msg::Cover(img) => self.logos.cover = ctx.load_texture("cover_game", img, egui::TextureOptions::LINEAR),
                 Msg::Stats(s) => {
                     self.stat_t = self.now;
                     self.stats.push_back(s);

@@ -32,6 +32,9 @@ pub struct Config {
     pub extra_repos: Vec<ExtraRepo>,
     #[serde(default)]
     pub skip_intro: bool,
+    /// The older, sunset start film. Off means the new cinematic one.
+    #[serde(default)]
+    pub intro_classic: bool,
     #[serde(default)]
     pub auto_update_builds: bool,
     #[serde(default)]

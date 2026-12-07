@@ -185,6 +185,18 @@ impl App {
                                 });
                                 self.cfg.skip_intro = !play;
                                 rule(ui);
+                                row(ui, "Start animation", "Cinematic is the new scene-by-scene film. Classic is the earlier sunset one. Applies from the next start.", |ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    if compact(ui, "Classic", self.cfg.intro_classic, true).clicked() && !self.cfg.intro_classic {
+                                        self.cfg.intro_classic = true;
+                                        save = true;
+                                    }
+                                    if compact(ui, "Cinematic", !self.cfg.intro_classic, true).clicked() && self.cfg.intro_classic {
+                                        self.cfg.intro_classic = false;
+                                        save = true;
+                                    }
+                                });
+                                rule(ui);
                                 row(ui, "Start with Windows", "Adds or removes one entry in your own startup list. Nothing else changes.", |ui| {
                                     let mut on = self.cfg.autostart;
                                     if toggle(ui, &mut on) {

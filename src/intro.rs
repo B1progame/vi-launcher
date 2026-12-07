@@ -1,5 +1,5 @@
 //! Start animation: frames rendered from the HyperFrames project in `intro-video/`
-//! (HTML, SVG and GSAP, captured frame by frame) are embedded as WebP images and played back at 30 fps.
+//! (a canvas drawing, captured frame by frame by `intro-video/tools/capture.mjs`) are embedded as WebP images and played back at 30 fps.
 //! The last frame holds until the real startup work is done, then the camera flies through the
 //! title into a flash of light and the app appears. Click, Esc, Space or Enter skip it.
 
@@ -7,24 +7,27 @@ use super::*;
 use eframe::egui::ColorImage;
 
 const FPS: f32 = 30.0;
-const INTRO_ZIP: &[u8] = include_bytes!("../assets/intro_frames.zip");
+const CINEMATIC_ZIP: &[u8] = include_bytes!("../assets/intro_cinematic.zip");
+const CLASSIC_ZIP: &[u8] = include_bytes!("../assets/intro_classic.zip");
 /// Where the camera flies into: the middle of the title (as fractions of the frame).
-const FOCUS: (f32, f32) = (0.5, 0.27);
+const FOCUS_CINEMATIC: (f32, f32) = (0.5, 0.49);
+const FOCUS_CLASSIC: (f32, f32) = (0.5, 0.27);
 /// Seconds the exit takes: a zoom through the title, then the flash clears onto the app.
 const EXIT_SECS: f32 = 1.0;
 const ZOOM_PART: f32 = 0.5;
 
 /// Starts a worker that decodes the frames in order, a few ahead of playback, so the UI thread never waits on it.
 /// Returns the number of frames and the receiving end.
-pub fn start_decoder(skip: bool) -> (usize, Option<std::sync::mpsc::Receiver<(usize, ColorImage)>>) {
+pub fn start_decoder(skip: bool, classic: bool) -> (usize, Option<std::sync::mpsc::Receiver<(usize, ColorImage)>>) {
+    let zip_bytes: &'static [u8] = if classic { CLASSIC_ZIP } else { CINEMATIC_ZIP };
     if skip {
         return (0, None);
     }
-    let Ok(z) = zip::ZipArchive::new(std::io::Cursor::new(INTRO_ZIP)) else { return (0, None) };
+    let Ok(z) = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)) else { return (0, None) };
     let n = z.len();
-    let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, ColorImage)>(8);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, ColorImage)>(24);
     std::thread::spawn(move || {
-        let Ok(mut z) = zip::ZipArchive::new(std::io::Cursor::new(INTRO_ZIP)) else { return };
+        let Ok(mut z) = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)) else { return };
         for i in 0..z.len() {
             let mut bytes = Vec::new();
             match z.by_index(i) {
@@ -85,7 +88,7 @@ impl App {
             ("Reading the game folder", self.game.dir_ok || t > 1.2),
             ("Contacting GitHub", !self.builds.iter().any(|b| b.loading) || t > 5.0),
             ("Reading your hardware", self.sys.is_some() || t > 5.0),
-            ("Loading the artwork", self.bg.splash.is_some() || !self.bg.textures.is_empty() || t > 3.5),
+            ("Loading the artwork", self.bg.splash.is_some() || !self.bg.textures.is_empty() || !self.late.is_empty() || t > 3.5),
         ];
         let done = steps.iter().filter(|s| s.1).count();
         let video_end = n as f32 / FPS;
@@ -148,7 +151,8 @@ slowest decode: {:.2} ms
             }
         }
 
-        let focus = pos2(full.left() + full.width() * FOCUS.0, full.top() + full.height() * FOCUS.1);
+        let fo = if self.cfg.intro_classic { FOCUS_CLASSIC } else { FOCUS_CINEMATIC };
+        let focus = pos2(full.left() + full.width() * fo.0, full.top() + full.height() * fo.1);
         let flash_col = Color32::from_rgb(255, 226, 242);
         // phase A: the camera pushes through the title while light builds; phase B: the flash clears onto the app
         let a_ph = (e / ZOOM_PART).clamp(0.0, 1.0);
@@ -184,7 +188,7 @@ slowest decode: {:.2} ms
         // real startup progress on top of the film
         let a = 1.0 - (e / 0.2).clamp(0.0, 1.0);
         if a > 0.0 {
-            let ta = (255.0 * a * ease_out(((t - 3.0) / 0.8).clamp(0.0, 1.0))) as u8;
+            let ta = (255.0 * a * ease_out(((t - if self.cfg.intro_classic { 3.0 } else { 1.2 }) / if self.cfg.intro_classic { 0.8 } else { 0.6 }).clamp(0.0, 1.0))) as u8;
             let cx = full.center().x;
             let y0 = full.top() + full.height() * 0.855;
             let status = steps.iter().find(|s| !s.1).map(|s| format!("{}...", s.0)).unwrap_or_else(|| "Ready".to_string());

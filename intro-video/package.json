@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "frames": "node tools/capture.mjs",
     "dev": "npx --yes hyperframes@0.10.4 preview",
     "check": "npx --yes hyperframes@0.10.4 check",
     "render": "npx --yes hyperframes@0.10.4 render",
