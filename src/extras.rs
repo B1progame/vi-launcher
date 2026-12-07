@@ -224,6 +224,92 @@ impl App {
         self.toast(format!("Removed {n} old version{}", if n == 1 { "" } else { "s" }));
     }
 
+    /// Every version of a project that is on disk (releases and own builds).
+    fn versions_on_disk(&self, i: usize) -> Vec<String> {
+        let b = &self.builds[i];
+        b.own
+            .iter()
+            .cloned()
+            .chain(b.releases.iter().enumerate().filter(|(k, _)| b.installed.get(*k).copied().unwrap_or(false)).map(|(_, r)| r.tag.clone()))
+            .collect()
+    }
+
+    /// After a newer version arrived: remember the older ones so the user can be asked about them.
+    pub fn offer_old_cleanup(&mut self, i: usize, new_tag: &str) {
+        let old: Vec<String> = self.versions_on_disk(i).into_iter().filter(|t| t != new_tag).collect();
+        if !old.is_empty() {
+            self.offer_clean = Some((i, new_tag.to_string(), old));
+        }
+    }
+
+    pub fn cleanup_window(&mut self, ctx: &egui::Context) {
+        let Some((i, new_tag, old)) = self.offer_clean.clone() else { return };
+        let mut answer: Option<bool> = None;
+        egui::Window::new("Delete older versions")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(glass().fill(Color32::from_rgb(18, 14, 36)))
+            .show(ctx, |ui| {
+                ui.set_width(440.0);
+                strong(ui, "Delete the older versions?", 18.0);
+                ui.add_space(6.0);
+                label(ui, &format!("{}: {} is ready. These are still on your disk:", repos::get(i).title, version_name(&new_tag)), 13.0, TEXT);
+                ui.add_space(6.0);
+                for t in &old {
+                    label(ui, &version_name(t), 13.0, MUTED);
+                }
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if button(ui, "Delete older versions", vec2(200.0, 38.0), Kind::Primary, true).clicked() {
+                        answer = Some(true);
+                    }
+                    if button(ui, "Keep them", vec2(120.0, 38.0), Kind::Ghost, true).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        if let Some(yes) = answer {
+            self.offer_clean = None;
+            if yes {
+                for t in &old {
+                    self.delete_version(i, t);
+                }
+            }
+        }
+    }
+
+    /// Delete one version of a project. If Play pointed at it, it moves to another installed one.
+    pub fn delete_version(&mut self, i: usize, tag: &str) {
+        let repo = repos::get(i);
+        let current = self.cfg.active_tag.get(&repo.id).map(|t| t == tag).unwrap_or(false);
+        if current && self.cfg.active_repo == repo.id && self.running() {
+            self.toast("Close the running build first, then delete it");
+            return;
+        }
+        let dir = net::build_dir(&repo.id, tag);
+        if dir.exists() && discard(&dir).is_err() {
+            self.toast("Some files are in use. Close the build and its folder, then try again");
+            return;
+        }
+        self.refresh_installed(i);
+        let mut note = format!("{} deleted", version_name(tag));
+        if current {
+            match self.versions_on_disk(i).into_iter().next() {
+                Some(next) => {
+                    note = format!("{note}. Play now uses {}", version_name(&next));
+                    self.cfg.active_tag.insert(repo.id.clone(), next);
+                }
+                None => {
+                    self.cfg.active_tag.remove(&repo.id);
+                }
+            }
+            self.cfg.save();
+        }
+        self.toast(note);
+    }
+
     /// Delete a project's downloaded and built files. Projects you added are also removed from the list.
     pub fn delete_build(&mut self, i: usize) {
         let repo = repos::get(i);

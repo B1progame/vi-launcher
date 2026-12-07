@@ -33,7 +33,7 @@ fn row(ui: &mut Ui, lit: bool, title: &str, sub: &str, actions: impl FnOnce(&mut
                     ui.painter().circle_filled(d.center(), 3.5, PINK);
                 }
                 ui.add_space(6.0);
-                let text_w = (ui.available_width() - 250.0).max(160.0);
+                let text_w = (ui.available_width() - 310.0).max(160.0);
                 ui.vertical(|ui| {
                     ui.set_width(text_w);
                     ui.spacing_mut().item_spacing.y = 1.0;
@@ -62,6 +62,7 @@ impl App {
         let mut roll: Option<usize> = None;
         let mut clean: Option<usize> = None;
         let mut delete: Option<usize> = None;
+        let mut delete_one: Option<(usize, String)> = None;
         let mut args_changed = false;
         let mut src_stop: Option<usize> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -166,6 +167,9 @@ impl App {
                             row(ui, lit, &title, &sub, |ui| {
                                 if quiet(ui, "Folder", MUTED, true).clicked() {
                                     open_path(&net::build_dir(&repo.id, tag));
+                                }
+                                if hold_button(ui, &format!("ver-{}-{tag}", repo.id), "Delete", idle) {
+                                    delete_one = Some((i, tag.clone()));
                                 }
                                 if lit {
                                     ui.add_space(8.0);
@@ -329,6 +333,9 @@ impl App {
         }
         if args_changed {
             self.cfg.save();
+        }
+        if let Some((i, tag)) = delete_one {
+            self.delete_version(i, &tag);
         }
         if let Some(i) = delete {
             self.delete_build(i);

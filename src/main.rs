@@ -216,6 +216,8 @@ struct App {
     tracker: Option<Result<discover::Tracker, String>>,
     tracker_loading: bool,
     confirm_src: Option<usize>,
+    /// A newer version just arrived: (project, its tag, the older versions on disk) waiting for a yes or no.
+    offer_clean: Option<(usize, String, Vec<String>)>,
     more_open: bool,
     guide: Option<usize>,
     tour: Option<tour::Tour>,
@@ -444,6 +446,7 @@ impl App {
             tracker: None,
             tracker_loading: true,
             confirm_src: None,
+            offer_clean: None,
             more_open: false,
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
             tour: None,
@@ -498,7 +501,7 @@ impl App {
                 rd.flatten()
                     .filter_map(|e| {
                         let n = e.file_name().to_string_lossy().to_string();
-                        (n.starts_with("src-") && net::find_exe(&e.path(), &repo.exes).is_some()).then_some(n)
+                        (n.starts_with("src-") && !n.contains(".deleting-") && net::find_exe(&e.path(), &repo.exes).is_some()).then_some(n)
                     })
                     .collect()
             })
@@ -551,6 +554,10 @@ impl App {
                             self.cfg.save();
                             self.refresh_installed(i);
                             self.toast(format!("{} {} installed", repos::get(i).title.clone(), tag));
+                            // only after the newest release: picking an older one on purpose should not offer to delete
+                            if self.builds[i].releases.iter().find(|r| r.asset.is_some()).map(|r| r.tag == tag).unwrap_or(false) {
+                                self.offer_old_cleanup(i, &tag);
+                            }
                             if first {
                                 self.guide = Some(i);
                             }
@@ -651,6 +658,7 @@ impl App {
                             self.builds[i].error = None;
                             self.refresh_installed(i);
                             self.toast(format!("{} built from source ({tag})", repos::get(i).title.clone()));
+                            self.offer_old_cleanup(i, &tag);
                             if first {
                                 self.guide = Some(i);
                             }
@@ -1132,6 +1140,7 @@ impl eframe::App for App {
             None => {}
         }
 
+        self.cleanup_window(&ctx);
         self.guide_window(&ctx);
         self.crash_window(&ctx);
         self.shortcuts(&ctx, t);
