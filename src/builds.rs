@@ -159,7 +159,8 @@ impl App {
                                         let size = r.asset.as_ref().map(|a| format!("  ·  {:.0} MB", a.size as f64 / 1e6)).unwrap_or_default();
                                         format!("{size}  ·  {}", r.published)
                                     });
-                                    (format!("Release {tag}"), format!("Downloaded from GitHub{}", extra.unwrap_or_default()))
+                                    let gone = if rel.is_none() && !b.loading && b.error.is_none() { "  ·  no longer listed there" } else { "" };
+                                    (format!("Release {tag}"), format!("Downloaded from GitHub{}{gone}", extra.unwrap_or_default()))
                                 }
                             };
                             row(ui, lit, &title, &sub, |ui| {
@@ -201,6 +202,7 @@ impl App {
                             }
                         } else if have.is_empty() {
                             label(ui, b.error.as_deref().unwrap_or("No releases published yet"), 12.5, MUTED);
+                            ui.add_space(8.0);
                         }
                         if pos == 0 {
                             tour::set_target(ui.ctx(), "install", Rect::from_min_max(top, egui::pos2(top.x + row_w, ui.cursor().min.y.max(top.y + 40.0))));

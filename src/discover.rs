@@ -500,7 +500,7 @@ impl App {
             }
             Some(Ok(tr)) => {
                 let picks = if self.disc_v == 3 { rank_all(tr) } else { rank_n(tr, vendor, 80) };
-                let top: Vec<Pick> = picks.iter().filter(|(_, p)| p.off.is_none()).take(10).map(|(_, p)| p.clone()).collect();
+                let top: Vec<Pick> = picks.iter().filter(|(_, p)| p.off.is_none() && p.repo.contains('/')).take(10).map(|(_, p)| p.clone()).collect();
                 if add_top {
                     add_many = top;
                 }
@@ -619,9 +619,8 @@ impl App {
         if !add_many.is_empty() {
             let mut n = 0;
             for p in &add_many {
-                if repos::index_of_repo(&p.repo).is_none() {
-                    let (o, r) = p.repo.split_once('/').unwrap_or(("", ""));
-                    self.add_repo(o, r, &p.name, &p.summary);
+                let (o, r) = p.repo.split_once('/').unwrap_or(("", ""));
+                if self.add_repo(o, r, &p.name, &p.summary) {
                     n += 1;
                 }
             }

@@ -208,7 +208,7 @@ impl App {
     pub fn remove_other_versions(&mut self, i: usize) {
         let id = repos::get(i).id.clone();
         let keep = self.cfg.active_tag.get(&id).cloned().unwrap_or_default();
-        let root = net::build_dir(&id, "x").parent().map(|p| p.to_path_buf());
+        let root = build_folders(&id).into_iter().next();
         let mut n = 0;
         if let Some(root) = root {
             if let Ok(rd) = std::fs::read_dir(&root) {
@@ -224,8 +224,8 @@ impl App {
         self.toast(format!("Removed {n} old version{}", if n == 1 { "" } else { "s" }));
     }
 
-    /// Every version of a project that is on disk (releases and own builds).
-    fn versions_on_disk(&self, i: usize) -> Vec<String> {
+    /// Every version of a project that is on disk.
+    pub fn versions_on_disk(&self, i: usize) -> Vec<String> {
         let b = &self.builds[i];
         b.own
             .iter()
@@ -286,6 +286,9 @@ impl App {
         let current = self.cfg.active_tag.get(&repo.id).map(|t| t == tag).unwrap_or(false);
         if current && self.cfg.active_repo == repo.id && self.running() {
             self.toast("Close the running build first, then delete it");
+            return;
+        }
+        if !repos::safe_part(&repo.id) || !repos::safe_part(&net::safe_name(tag)) {
             return;
         }
         let dir = net::build_dir(&repo.id, tag);
@@ -409,8 +412,12 @@ impl App {
     }
 }
 
-fn build_folders(id: &str) -> [std::path::PathBuf; 2] {
-    [cfg::data_dir().join("builds").join(id), cfg::data_dir().join("src").join(id)]
+/// The folders that belong to one project. None for an empty id: that would be everything.
+pub fn build_folders(id: &str) -> Vec<std::path::PathBuf> {
+    if !repos::safe_part(id) {
+        return Vec::new();
+    }
+    vec![cfg::data_dir().join("builds").join(id), cfg::data_dir().join("src").join(id)]
 }
 
 /// Renames the folder aside (instant, and fails if something in it is running), then deletes it in the

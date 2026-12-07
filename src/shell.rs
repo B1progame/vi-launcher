@@ -51,8 +51,9 @@ impl App {
         let lr = Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), vec2(34.0, 34.0));
         rounded_image(ui, &self.logos.launcher, lr, 9, Color32::WHITE);
         p.text(lr.right_center() + vec2(12.0, -7.0), Align2::LEFT_CENTER, "GTA VI", black(16.0), TEXT);
-        p.text(lr.right_center() + vec2(12.0, 9.0), Align2::LEFT_CENTER, "LAUNCHER", bold(9.0), MUTED);
-        let brand_r = rect.left() + 152.0;
+        let word = p.text(lr.right_center() + vec2(12.0, 9.0), Align2::LEFT_CENTER, "LAUNCHER", bold(9.0), MUTED);
+        let ver = p.text(word.right_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, concat!("v", env!("CARGO_PKG_VERSION")), bold(9.0), ORANGE);
+        let brand_r = (ver.right() + 8.0).max(rect.left() + 152.0);
 
         // right side measurements
         let bw = 46.0;
@@ -74,12 +75,13 @@ impl App {
                 };
                 (Some(i), repos::get(i).title.clone(), l2, c2)
             }
-            None => (None, "No build installed".to_string(), format!("Launcher {}", env!("CARGO_PKG_VERSION")), MUTED),
+            None if (0..self.builds.len()).any(|i| !repos::hidden(i) && !self.versions_on_disk(i).is_empty()) => (None, "Choose a build".to_string(), "Click to pick one".to_string(), MUTED),
+            None => (None, "No build installed".to_string(), "Get one in Builds".to_string(), MUTED),
         };
         let st_full = {
             let w1 = p.layout_no_wrap(status.1.clone(), bold(12.5), TEXT).size().x;
             let w2 = p.layout_no_wrap(status.2.clone(), FontId::proportional(11.0), MUTED).size().x;
-            w1.max(w2) + if status.0.is_some() { 58.0 } else { 34.0 }
+            w1.max(w2) + if status.0.is_some() { 76.0 } else { 68.0 }
         };
         let st_min = 46.0;
         let gap = 12.0;
@@ -185,8 +187,12 @@ impl App {
         }
         let (lg, l1, l2, c2) = status;
         let pill = Rect::from_min_size(pos2(right - st_w, rect.center().y - 20.0), vec2(st_w, 40.0));
-        p.rect_filled(pill, CornerRadius::same(20), Color32::from_white_alpha(11));
-        p.rect_stroke(pill, CornerRadius::same(20), Stroke::new(1.0, Color32::from_white_alpha(24)), egui::StrokeKind::Inside);
+        let open_id = Id::unique("switcher_open");
+        let mut open = ctx.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+        let resp = ui.interact(pill, Id::unique("status_pill"), Sense::click());
+        let hov = ctx.animate_bool_with_time(Id::unique("status_h"), resp.hovered() || open, 0.14);
+        p.rect_filled(pill, CornerRadius::same(20), Color32::from_white_alpha((11.0 + 12.0 * hov) as u8));
+        p.rect_stroke(pill, CornerRadius::same(20), Stroke::new(1.0, if open { alpha(PINK, 170) } else { Color32::from_white_alpha((24.0 + 30.0 * hov) as u8) }), egui::StrokeKind::Inside);
         if let Some(i) = lg {
             self.repo_logo(ui, i, Rect::from_center_size(pill.left_center() + vec2(22.0, 0.0), vec2(26.0, 26.0)), 13);
         } else {
@@ -194,10 +200,133 @@ impl App {
         }
         if st_w > st_min + 1.0 {
             let tx = pill.left() + if lg.is_some() { 42.0 } else { 34.0 };
-            p.text(pos2(tx, pill.center().y - 7.5), Align2::LEFT_CENTER, l1, bold(12.5), TEXT);
-            p.text(pos2(tx, pill.center().y + 8.0), Align2::LEFT_CENTER, l2, FontId::proportional(11.0), c2);
-        } else {
-            ui.interact(pill, Id::unique("status_pill"), Sense::hover()).on_hover_text(format!("{l1}\n{l2}"));
+            p.text(pos2(tx, pill.center().y - 7.5), Align2::LEFT_CENTER, &l1, bold(12.5), TEXT);
+            p.text(pos2(tx, pill.center().y + 8.0), Align2::LEFT_CENTER, &l2, FontId::proportional(11.0), c2);
+            // chevron, pointing up while the list is open
+            let c = pill.right_center() - vec2(18.0, 0.0);
+            let d = if open { -2.5 } else { 2.5 };
+            let s = Stroke::new(1.6, lerp_color(MUTED, TEXT, hov));
+            p.line_segment([c + vec2(-4.5, -d), c + vec2(0.0, d)], s);
+            p.line_segment([c + vec2(0.0, d), c + vec2(4.5, -d)], s);
         }
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let clicked_pill = resp.clicked();
+        if !open && st_w <= st_min + 1.0 {
+            resp.on_hover_text(format!("{l1}\n{l2}"));
+        }
+        if clicked_pill {
+            open = !open;
+        }
+        open = self.build_switcher(&ctx, pill, open, running, clicked_pill, t);
+        ctx.data_mut(|d| d.insert_temp(open_id, open));
+    }
+
+    /// The list under the status pill: every version on disk, one click makes Play start it.
+    fn build_switcher(&mut self, ctx: &egui::Context, pill: Rect, mut open: bool, running: bool, just_clicked: bool, t: f32) -> bool {
+        let k = ctx.animate_bool_with_time(Id::unique("switcher_k"), open, 0.16);
+        if k <= 0.01 {
+            return open;
+        }
+        let k = ease_out(k);
+        let current = self.active();
+        let rows: Vec<(usize, String)> = (0..self.builds.len())
+            .filter(|i| !repos::hidden(*i))
+            .flat_map(|i| self.versions_on_disk(i).into_iter().map(move |tag| (i, tag)))
+            .collect();
+        let width = 330.0;
+        let screen = ctx.content_rect();
+        let x = (pill.right() - width).max(screen.left() + 10.0);
+        let y = pill.bottom() + 10.0 - 8.0 * (1.0 - k);
+        let mut pick: Option<(usize, String)> = None;
+        let mut manage = false;
+        let area = egui::Area::new(Id::unique("switcher"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(x, y))
+            .interactable(open)
+            .show(ctx, |ui| {
+                ui.set_opacity(k);
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(18, 13, 34))
+                    .stroke(Stroke::new(1.0, alpha(PINK, 70)))
+                    .corner_radius(CornerRadius::same(18))
+                    .shadow(egui::Shadow { offset: [0, 14], blur: 34, spread: 0, color: Color32::from_black_alpha(150) })
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 18.0);
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+                        let p = ui.painter();
+                        p.text(head.left_center() + vec2(8.0, -2.0), Align2::LEFT_CENTER, "PLAY STARTS", bold(10.5), TEXT);
+                        if running {
+                            p.text(head.right_center() + vec2(-8.0, -2.0), Align2::RIGHT_CENTER, "Close the game to switch", FontId::proportional(11.0), ORANGE);
+                        }
+                        let line = Rect::from_min_size(pos2(head.left() + 8.0, head.bottom() - 3.0), vec2(head.width() - 16.0, 2.0));
+                        hgradient(p, line, PINK, ORANGE);
+                        ui.add_space(2.0);
+                        if rows.is_empty() {
+                            ui.add_space(6.0);
+                            label(ui, "Nothing is installed yet.", 12.5, MUTED);
+                            ui.add_space(6.0);
+                        }
+                        let max_h = (screen.height() - y - 130.0).max(120.0);
+                        egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+                            for (i, tag) in &rows {
+                                let on = current.as_ref().map(|(a, b)| a == i && b == tag).unwrap_or(false);
+                                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), if running || on { Sense::hover() } else { Sense::click() });
+                                let h = ctx.animate_bool_with_time(Id::unique(("sw_row", *i, tag)), resp.hovered() && !running && !on, 0.12);
+                                let p = ui.painter().clone();
+                                if on {
+                                    p.rect_filled(r, CornerRadius::same(12), alpha(PINK, 38));
+                                    p.rect_stroke(r, CornerRadius::same(12), Stroke::new(1.0, alpha(PINK, 120)), egui::StrokeKind::Inside);
+                                } else {
+                                    p.rect_filled(r, CornerRadius::same(12), Color32::from_white_alpha((18.0 * h) as u8));
+                                }
+                                repo_logo_with(&self.logos, ui, *i, Rect::from_center_size(r.left_center() + vec2(26.0, 0.0), vec2(32.0, 32.0)), 9);
+                                let clip = p.with_clip_rect(Rect::from_min_max(r.min, pos2(r.right() - 40.0, r.bottom())).intersect(p.clip_rect()));
+                                clip.text(pos2(r.left() + 52.0, r.center().y - 8.0), Align2::LEFT_CENTER, &repos::get(*i).title, bold(13.0), if running && !on { MUTED } else { TEXT });
+                                clip.text(pos2(r.left() + 52.0, r.center().y + 9.0), Align2::LEFT_CENTER, version_name(tag), FontId::proportional(11.5), MUTED);
+                                if on {
+                                    let c = r.right_center() - vec2(22.0, 0.0);
+                                    p.circle_filled(c, 10.0, PINK);
+                                    let s = Stroke::new(2.0, Color32::WHITE);
+                                    p.line_segment([c + vec2(-4.5, 0.0), c + vec2(-1.2, 3.4)], s);
+                                    p.line_segment([c + vec2(-1.2, 3.4), c + vec2(4.8, -3.2)], s);
+                                }
+                                if !running && !on && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    pick = Some((*i, tag.clone()));
+                                }
+                            }
+                        });
+                        let (foot, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+                        let h = ctx.animate_bool_with_time(Id::unique("sw_foot"), resp.hovered(), 0.12);
+                        ui.painter().rect_filled(foot, CornerRadius::same(12), Color32::from_white_alpha((8.0 + 14.0 * h) as u8));
+                        ui.painter().text(foot.center(), Align2::CENTER_CENTER, "Manage builds", bold(12.0), lerp_color(MUTED, TEXT, h));
+                        manage = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                    });
+            });
+        if let Some((i, tag)) = pick {
+            let repo = repos::get(i);
+            if let Some(k) = self.builds[i].releases.iter().position(|r| r.tag == tag) {
+                self.builds[i].sel = k;
+            }
+            self.toast(format!("Play now starts {} · {}", repo.title, version_name(&tag)));
+            self.cfg.active_tag.insert(repo.id.clone(), tag);
+            self.cfg.active_repo = repo.id.clone();
+            self.cfg.save();
+            open = false;
+        }
+        if manage {
+            if self.page != Page::Builds {
+                self.page = Page::Builds;
+                self.page_t0 = t;
+            }
+            open = false;
+        }
+        // a click anywhere else, or Escape, closes it
+        let outside = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().map(|p| !area.response.rect.contains(p) && !pill.contains(p)).unwrap_or(false));
+        if (outside && !just_clicked) || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            open = false;
+        }
+        open
     }
 }

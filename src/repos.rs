@@ -85,6 +85,32 @@ pub fn index_of_repo(owner_repo: &str) -> Option<usize> {
         .position(|(i, r)| !hidden(i) && format!("{}/{}", r.owner, r.repo).to_lowercase() == want)
 }
 
+/// A project needs a real "owner/name": its id and folders come from the name.
+pub fn valid(owner: &str, repo: &str) -> bool {
+    [owner, repo].iter().all(|s| safe_part(s.trim()) && !s.contains(['/', '\\']))
+}
+
+/// Whether `s` names one folder. An empty name would point at the folder that holds every project.
+pub fn safe_part(s: &str) -> bool {
+    !s.is_empty() && s != "." && s != ".."
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nameless_projects_are_refused() {
+        assert!(!valid("", ""));
+        assert!(!valid("owner", ""));
+        assert!(!valid("owner", ".."));
+        assert!(valid("owner", "name"));
+        assert!(!safe_part(""));
+        assert!(crate::extras::build_folders("").is_empty());
+        assert_eq!(crate::extras::build_folders("larp").len(), 2);
+    }
+}
+
 fn make_id(repo: &str) -> String {
     repo.to_lowercase()
         .chars()

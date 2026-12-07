@@ -185,7 +185,7 @@ struct BuildState {
     src: Option<SrcState>,
     releases: Vec<Release>,
     installed: Vec<bool>,
-    /// Versions compiled from source that are on disk (they are not in the release list).
+    /// Versions on disk that the release list does not have: own builds, and releases taken off GitHub.
     own: Vec<String>,
     loading: bool,
     error: Option<String>,
@@ -318,7 +318,9 @@ impl App {
         let (tx, rx) = channel();
         let ctx = cc.egui_ctx.clone();
 
-        let cfg = Config::load();
+        let mut cfg = Config::load();
+        // older versions could save a nameless project from "Add the top 10"
+        cfg.extra_repos.retain(|r| repos::valid(&r.owner, &r.repo));
         for r in &cfg.extra_repos {
             repos::add(&r.owner, &r.repo, &r.title, &r.tagline);
         }
@@ -513,7 +515,8 @@ impl App {
                 rd.flatten()
                     .filter_map(|e| {
                         let n = e.file_name().to_string_lossy().to_string();
-                        (n.starts_with("src-") && !n.contains(".deleting-") && net::find_exe(&e.path(), &repo.exes).is_some()).then_some(n)
+                        let listed = b.releases.iter().any(|r| net::safe_name(&r.tag) == n);
+                        (!listed && !n.contains(".deleting-") && net::find_exe(&e.path(), &repo.exes).is_some()).then_some(n)
                     })
                     .collect()
             })
@@ -786,9 +789,10 @@ impl App {
     }
 
     /// Adds a project (from Discover or the start screen) to the list and starts reading its releases.
-    pub fn add_repo(&mut self, owner: &str, repo: &str, title: &str, tagline: &str) -> usize {
-        if let Some(i) = repos::index_of_repo(&format!("{owner}/{repo}")) {
-            return i;
+    /// False if nothing was added (already listed, or not a real "owner/name").
+    pub fn add_repo(&mut self, owner: &str, repo: &str, title: &str, tagline: &str) -> bool {
+        if !repos::valid(owner, repo) || repos::index_of_repo(&format!("{owner}/{repo}")).is_some() {
+            return false;
         }
         let i = repos::add(owner, repo, title, tagline);
         let fresh = BuildState { loading: true, ..Default::default() };
@@ -811,7 +815,7 @@ impl App {
         std::thread::spawn(move || {
             let _ = tx2.send(Msg::Head(i, srcbuild::fetch_head(&repos::get(i))));
         });
-        i
+        true
     }
 
     /// Text of the newer version for project `i`, if there is one.
