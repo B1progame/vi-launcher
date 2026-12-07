@@ -310,7 +310,7 @@ impl App {
         self.toast(note);
     }
 
-    /// Delete a project's downloaded and built files. Projects you added are also removed from the list.
+    /// Delete a project's files and take it off the list. Built-in ones can be brought back from Settings.
     pub fn delete_build(&mut self, i: usize) {
         let repo = repos::get(i);
         if self.cfg.active_repo == repo.id && self.running() {
@@ -334,15 +334,15 @@ impl App {
             }
         }
         if repo.builtin {
-            self.builds[i].verify = None;
-            self.refresh_installed(i);
-            self.toast(format!("{}: files deleted", repo.title));
+            self.cfg.removed.retain(|id| *id != repo.id);
+            self.cfg.removed.push(repo.id.clone());
         } else {
             self.cfg.extra_repos.retain(|r| !(r.owner.eq_ignore_ascii_case(&repo.owner) && r.repo.eq_ignore_ascii_case(&repo.repo)));
-            repos::hide(i);
-            self.builds[i] = Default::default();
-            self.toast(format!("{} deleted", repo.title));
         }
+        repos::hide(i);
+        self.builds[i] = Default::default();
+        self.notes.retain(|n| n.repo != i);
+        self.toast(format!("{} deleted", repo.title));
         self.cfg.save();
     }
 
@@ -413,10 +413,6 @@ fn build_folders(id: &str) -> [std::path::PathBuf; 2] {
     [cfg::data_dir().join("builds").join(id), cfg::data_dir().join("src").join(id)]
 }
 
-pub fn has_files(id: &str) -> bool {
-    !id.is_empty() && build_folders(id).iter().any(|d| d.exists())
-}
-
 /// Renames the folder aside (instant, and fails if something in it is running), then deletes it in the
 /// background so a multi-gigabyte source build does not freeze the window.
 fn discard(dir: &std::path::Path) -> std::io::Result<()> {
@@ -450,4 +446,25 @@ fn clear_readonly(dir: &std::path::Path) {
             }
         }
     }
+}
+
+/// Folders that were being deleted when the launcher was closed.
+pub fn clear_leftovers() {
+    let roots = [cfg::data_dir().join("builds"), cfg::data_dir().join("src")];
+    std::thread::spawn(move || {
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        for root in &roots {
+            for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+                dirs.push(e.path());
+                dirs.extend(std::fs::read_dir(e.path()).into_iter().flatten().flatten().map(|x| x.path()));
+            }
+        }
+        // version folders live one level under builds; source trees are not searched further
+        for d in dirs.iter().filter(|d| d.is_dir() && d.file_name().map(|n| n.to_string_lossy().contains(".deleting-")).unwrap_or(false)) {
+            if std::fs::remove_dir_all(d).is_err() {
+                clear_readonly(d);
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+    });
 }

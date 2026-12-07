@@ -33,7 +33,7 @@ impl App {
         let p = ui.painter().clone();
 
         // dragging the empty bar moves the window
-        let drag = ui.interact(rect, Id::new("bar_drag"), Sense::click_and_drag());
+        let drag = ui.interact(rect, Id::unique("bar_drag"), Sense::click_and_drag());
         if drag.drag_started() {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
@@ -110,8 +110,8 @@ impl App {
             x += widths[i];
         }
         if let Some((ar, _, _, _)) = tabs.iter().find(|tb| tb.1 == self.page) {
-            let ix = ctx.animate_value_with_time(Id::new("tab_x"), ar.left(), 0.26);
-            let iw = ctx.animate_value_with_time(Id::new("tab_w"), ar.width(), 0.26);
+            let ix = ctx.animate_value_with_time(Id::unique("tab_x"), ar.left(), 0.26);
+            let iw = ctx.animate_value_with_time(Id::unique("tab_w"), ar.width(), 0.26);
             let ir = Rect::from_min_size(pos2(ix, ar.top()), vec2(iw, ar.height()));
             for k in 1..4 {
                 p.rect_filled(ir.expand(k as f32 * 2.0), CornerRadius::same(18 + k * 2), alpha(PINK, 9 / k as u8));
@@ -122,8 +122,8 @@ impl App {
         for (n, (r, pg, name, icon)) in tabs.iter().enumerate() {
             let key = match *pg { Page::Builds => "tab_builds", Page::Discover => "tab_discover", Page::Stats => "tab_stats", Page::Bench => "tab_bench", Page::Settings => "tab_settings", _ => "tab_play" };
             crate::tour::set_target(&ctx, key, *r);
-            let resp = ui.interact(*r, Id::new(("tab", n)), Sense::click());
-            let hov = ctx.animate_bool_with_time(Id::new(("tabh", n)), resp.hovered(), 0.14);
+            let resp = ui.interact(*r, Id::unique(("tab", n)), Sense::click());
+            let hov = ctx.animate_bool_with_time(Id::unique(("tabh", n)), resp.hovered(), 0.14);
             let active = *pg == self.page;
             if !active {
                 p.rect_filled(*r, CornerRadius::same(18), Color32::from_white_alpha((12.0 * hov) as u8));
@@ -162,8 +162,8 @@ impl App {
         let mut right = right_edge;
         if let Some(u) = upd {
             let ur = Rect::from_min_size(pos2(right - upd_w, rect.center().y - 17.0), vec2(upd_w, 34.0));
-            let resp = ui.interact(ur, Id::new("upd_pill"), if self.updating.is_some() { Sense::hover() } else { Sense::click() });
-            let hov = ctx.animate_bool_with_time(Id::new("upd_h"), resp.hovered(), 0.14);
+            let resp = ui.interact(ur, Id::unique("upd_pill"), if self.updating.is_some() { Sense::hover() } else { Sense::click() });
+            let hov = ctx.animate_bool_with_time(Id::unique("upd_h"), resp.hovered(), 0.14);
             p.rect_filled(ur, CornerRadius::same(17), alpha(PINK, (40.0 + 40.0 * hov) as u8));
             p.rect_stroke(ur, CornerRadius::same(17), Stroke::new(1.0, alpha(PINK, 150)), egui::StrokeKind::Inside);
             match self.updating {
@@ -197,7 +197,7 @@ impl App {
             p.text(pos2(tx, pill.center().y - 7.5), Align2::LEFT_CENTER, l1, bold(12.5), TEXT);
             p.text(pos2(tx, pill.center().y + 8.0), Align2::LEFT_CENTER, l2, FontId::proportional(11.0), c2);
         } else {
-            ui.interact(pill, Id::new("status_pill"), Sense::hover()).on_hover_text(format!("{l1}\n{l2}"));
+            ui.interact(pill, Id::unique("status_pill"), Sense::hover()).on_hover_text(format!("{l1}\n{l2}"));
         }
     }
 }

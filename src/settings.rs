@@ -11,6 +11,15 @@ const SECS: [(&str, &str); 5] = [
 ];
 
 /// An animated on/off switch. Returns true when it was flipped.
+const LEGAL: [(&str, &str); 6] = [
+    ("No affiliation", "This launcher is made by one independent developer. It is not a product of, partner of or spokesperson for PortWatch VI, Rockstar Games, Take-Two Interactive, Microsoft, Xbox, NVIDIA, AMD, GitHub or the authors of any project it can list, download or build. Names and logos belong to their owners and are used only to say what is what."),
+    ("PortWatch data", "Discover reads the public data of portwatch-vi.xyz. PortWatch VI does not run, review or support this launcher. The figures are community reports and may be wrong or out of date."),
+    ("Third-party software", "Listed projects are written and published by other people. They are not checked, audited or recommended. A matching checksum only shows that the file is the one the publisher uploaded, not that it is safe."),
+    ("No game content", "The launcher contains no game files, code or assets. You are responsible for owning any game you use and for following the law and the game's terms where you live."),
+    ("Takedowns", "Projects removed after a copyright notice are marked and cannot be installed or built from here. Rights holders can open an issue on the project page."),
+    ("No warranty", "Provided as is, without warranty of any kind. You use it, and anything it downloads, at your own risk. The launcher's own code is under the MIT license."),
+];
+
 fn toggle(ui: &mut Ui, on: &mut bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(46.0, 26.0), Sense::click());
     let flipped = resp.clicked();
@@ -69,6 +78,7 @@ impl App {
         let mut save = false;
         let mut check = false;
         let mut tour = false;
+        let mut restore = false;
         let h = ui.available_height();
         ui.horizontal_top(|ui| {
             // section rail
@@ -150,6 +160,15 @@ impl App {
                                     }
                                 });
                             });
+                            if !self.cfg.removed.is_empty() {
+                                module(ui, "Deleted builds", |ui| {
+                                    row(ui, "Bring back the built-in builds", "Projects that ship with the launcher and that you deleted.", |ui| {
+                                        if button(ui, "Restore", vec2(110.0, 34.0), Kind::Ghost, true).clicked() {
+                                            restore = true;
+                                        }
+                                    });
+                                });
+                            }
                             module(ui, "Source builds", |ui| {
                                 label(ui, "Building the newest commit runs the project's own build commands with your user rights, so the launcher asks before every build. It needs Git, Rust and the Visual Studio C++ build tools, about 10 GB of free space and 10 to 30 minutes.", 12.5, MUTED);
                                 ui.add_space(6.0);
@@ -249,8 +268,23 @@ impl App {
                                     }
                                 });
                             });
-                            module(ui, "Notice", |ui| {
-                                label(ui, "Not affiliated with or endorsed by Rockstar Games, Take-Two, Microsoft, NVIDIA, AMD or the authors of the projects it downloads. It contains no game files. You need your own legally obtained copy.", 12.5, MUTED);
+                            module(ui, "Legal", |ui| {
+                                label(ui, "Independent and unofficial. Not affiliated with, endorsed by or connected to PortWatch VI, Rockstar Games, Take-Two, Microsoft, NVIDIA, AMD, GitHub or any project listed in this launcher.", 12.5, TEXT);
+                                ui.add_space(6.0);
+                                let id = Id::unique("legal_open");
+                                let mut open = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+                                if open {
+                                    for (head, body) in LEGAL {
+                                        ui.add_space(8.0);
+                                        strong(ui, head, 13.0);
+                                        label(ui, body, 12.0, MUTED);
+                                    }
+                                    ui.add_space(6.0);
+                                }
+                                if quiet(ui, if open { "Show less" } else { "Read more" }, PINK, true).clicked() {
+                                    open = !open;
+                                    ui.ctx().data_mut(|d| d.insert_temp(id, open));
+                                }
                             });
                         }
                     }
@@ -259,6 +293,14 @@ impl App {
         });
         if save {
             self.cfg.save();
+        }
+        if restore {
+            for id in self.cfg.removed.clone() {
+                if let Some(r) = repos::all().iter().find(|r| r.id == id).cloned() {
+                    self.add_repo(&r.owner, &r.repo, &r.title, &r.tagline);
+                }
+            }
+            self.toast("Built-in builds restored");
         }
         if tour {
             self.start_tour(t);

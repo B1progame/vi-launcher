@@ -8,7 +8,6 @@ use std::{
 };
 
 use crate::cfg::data_dir;
-use crate::repos;
 
 pub use crate::repos::Repo as RepoDef;
 
@@ -23,7 +22,6 @@ pub struct Asset {
 #[derive(Clone)]
 pub struct Release {
     pub tag: String,
-    pub name: String,
     pub published: String,
     pub body: String,
     pub prerelease: bool,
@@ -135,7 +133,6 @@ pub fn fetch_releases(repo: &RepoDef) -> Result<Vec<Release>, String> {
         let assets = r["assets"].as_array().cloned().unwrap_or_default();
         out.push(Release {
             tag: r["tag_name"].as_str().unwrap_or("?").to_string(),
-            name: r["name"].as_str().unwrap_or("").to_string(),
             published: r["published_at"]
                 .as_str()
                 .unwrap_or("")

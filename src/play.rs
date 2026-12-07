@@ -82,8 +82,8 @@ impl App {
 
     fn build_row(&self, ui: &mut Ui, key: usize, row: &Row, active: bool) -> egui::Response {
         let (rect0, resp) = ui.allocate_exact_size(vec2(330.0, 66.0), Sense::click());
-        let hov = ui.ctx().animate_bool_with_time(Id::new(("brow", key)), resp.hovered(), 0.14);
-        let act = ui.ctx().animate_bool_with_time(Id::new(("browact", key)), active, 0.2);
+        let hov = ui.ctx().animate_bool_with_time(Id::unique(("brow", key)), resp.hovered(), 0.14);
+        let act = ui.ctx().animate_bool_with_time(Id::unique(("browact", key)), active, 0.2);
         let rect = rect0;
         let p = ui.painter().clone();
         let rad = CornerRadius::same(12);
@@ -220,9 +220,7 @@ impl App {
     pub fn page_play(&mut self, ui: &mut Ui, t: f32) {
         let c = ui.max_rect();
         let mut do_launch = false;
-        let mut set_active: Option<usize> = None;
         let mut goto: Option<Page> = None;
-        let mut add: Option<Row> = None;
         let active = self.active();
         let running = self.running();
         let p = ui.painter().clone();
@@ -391,8 +389,8 @@ impl App {
         let sw = ticker.width() / 4.0;
         for (n, (title, big, sub, col, data)) in segs.iter().enumerate() {
             let r = Rect::from_min_size(ticker.left_top() + vec2(n as f32 * sw, 0.0), vec2(sw, tick_h));
-            let resp = ui.interact(r, Id::new(("seg", n)), Sense::click());
-            let hov = ui.ctx().animate_bool_with_time(Id::new(("segh", n)), resp.hovered(), 0.14);
+            let resp = ui.interact(r, Id::unique(("seg", n)), Sense::click());
+            let hov = ui.ctx().animate_bool_with_time(Id::unique(("segh", n)), resp.hovered(), 0.14);
             if hov > 0.0 {
                 p.rect_filled(r.shrink(4.0), CornerRadius::same(12), Color32::from_white_alpha((12.0 * hov) as u8));
             }
@@ -413,18 +411,9 @@ impl App {
             self.update_build(i);
             self.toast("Updating the build");
         }
-        if let Some(row) = add {
-            self.add_repo(&row.owner, &row.repo, &row.title, &row.tagline);
-            self.toast(format!("{} added. Install it from here.", row.title));
-            goto = Some(Page::Builds);
-        }
         if let Some(pg) = goto {
             self.page = pg;
             self.page_t0 = t;
-        }
-        if let Some(i) = set_active {
-            self.cfg.active_repo = repos::get(i).id.clone();
-            self.cfg.save();
         }
         if do_launch {
             self.launch();

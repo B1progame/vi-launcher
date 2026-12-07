@@ -185,7 +185,7 @@ fn gauge_card(
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter().clone();
     card_bg(&p, rect);
-    let shown = ui.ctx().animate_value_with_time(Id::new(("gauge_v", label)), val.map(|v| v.0).unwrap_or(0.0), glide);
+    let shown = ui.ctx().animate_value_with_time(Id::unique(("gauge_v", label)), val.map(|v| v.0).unwrap_or(0.0), glide);
     let frac = val.map(|v| shown / v.1.max(0.001)).unwrap_or(0.0);
     ring(&p, rect.left_top() + vec2(58.0, size.y / 2.0 - 4.0), 34.0, frac, col);
     p.text(rect.left_top() + vec2(112.0, 16.0), Align2::LEFT_TOP, label.to_uppercase(), bold(10.5), MUTED);
@@ -344,7 +344,7 @@ impl App {
                         let x = area.left() + i as f32 * (bw + 4.0);
                         let track = Rect::from_min_size(pos2(x, area.top()), vec2(bw, area.height()));
                         p.rect_filled(track, CornerRadius::same(3), Color32::from_white_alpha(18));
-                        let sm = ui.ctx().animate_value_with_time(Id::new(("core", i)), *c, 0.9 + (i % 4) as f32 * 0.12);
+                        let sm = ui.ctx().animate_value_with_time(Id::unique(("core", i)), *c, 0.9 + (i % 4) as f32 * 0.12);
                         let hh = (sm / 100.0).clamp(0.0, 1.0) * area.height();
                         p.rect_filled(Rect::from_min_max(pos2(x, area.bottom() - hh), pos2(x + bw, area.bottom())), CornerRadius::same(3), SKY);
                     }

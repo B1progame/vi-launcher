@@ -76,7 +76,6 @@ impl ureq::unversioned::resolver::Resolver for FallbackResolver {
         config: &ureq::config::Config,
         timeout: ureq::unversioned::transport::NextTimeout,
     ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
-        use ureq::unversioned::resolver::Resolver;
         let first = ureq::unversioned::resolver::DefaultResolver::default().resolve(uri, config, timeout);
         if first.is_ok() {
             return first;
@@ -214,10 +213,6 @@ fn runs_on(b: &Value) -> Vec<String> {
     out
 }
 
-fn vendors_for(_p: &Pick, v: &[String]) -> Vec<String> {
-    v.to_vec()
-}
-
 /// The site's race is ranked by PortWatch Lab (data/community.json), not by the hand-set tracker scores.
 /// This folds those scores in so the launcher's order and numbers match the website.
 fn merge_lab(picks: &mut Vec<Pick>, tracker: &Value) {
@@ -296,7 +291,7 @@ fn merge_lab(picks: &mut Vec<Pick>, tracker: &Value) {
                 picks.last_mut().unwrap()
             }
         };
-        p.gpus = vendors_for(p, &runs_on(b));
+        p.gpus = runs_on(b);
         p.lab = score;
         p.counts = counts;
         p.testers = testers;
@@ -319,7 +314,7 @@ static AVATAR_ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::
 /// until then, or if it cannot be fetched, the generated logo is used.
 pub fn avatar_tex(ctx: &egui::Context, repo: &str) -> Option<egui::TextureHandle> {
     let owner = repo.split('/').next().filter(|o| !o.is_empty() && safe_repo(repo))?.to_string();
-    let key = egui::Id::new(("avatar", owner.to_lowercase()));
+    let key = egui::Id::unique(("avatar", owner.to_lowercase()));
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
         return Some(t);
     }
@@ -394,9 +389,6 @@ fn age_text(iso: &str) -> String {
 }
 
 /// Best matches for this GPU vendor, best first.
-pub fn rank(t: &Tracker, vendor: Option<&str>) -> Vec<(f32, Pick)> {
-    rank_n(t, vendor, 6)
-}
 
 /// Everything the tracker lists: usable projects by score first, unusable ones (taken down, archived, gone) last.
 pub fn rank_all(t: &Tracker) -> Vec<(f32, Pick)> {
@@ -555,7 +547,7 @@ impl App {
                                 if self.new_ids.contains(&p.repo.to_lowercase()) {
                                     chip(ui, "New", ORANGE);
                                 }
-                                let mut fact = |ui: &mut Ui, text: String, color: Color32| {
+                                let fact = |ui: &mut Ui, text: String, color: Color32| {
                                     let g = ui.painter().layout_no_wrap(text, FontId::proportional(12.5), color);
                                     let (r, _) = ui.allocate_exact_size(vec2(g.size().x, 21.0), Sense::hover());
                                     ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, color);

@@ -3,6 +3,7 @@
 mod builds;
 mod cfg;
 mod net;
+mod notify;
 mod sys;
 mod discover;
 mod extras;
@@ -216,6 +217,9 @@ struct App {
     tracker: Option<Result<discover::Tracker, String>>,
     tracker_loading: bool,
     confirm_src: Option<usize>,
+    notes: Vec<notify::Note>,
+    /// Progress cards the user closed.
+    hushed: std::collections::HashSet<usize>,
     /// A newer version just arrived: (project, its tag, the older versions on disk) waiting for a yes or no.
     offer_clean: Option<(usize, String, Vec<String>)>,
     more_open: bool,
@@ -318,6 +322,12 @@ impl App {
         for r in &cfg.extra_repos {
             repos::add(&r.owner, &r.repo, &r.title, &r.tagline);
         }
+        for id in &cfg.removed {
+            if let Some(i) = repos::index_of_id(id) {
+                repos::hide(i);
+            }
+        }
+        extras::clear_leftovers();
 
         // releases for every known project
         for i in 0..repos::len() {
@@ -446,6 +456,8 @@ impl App {
             tracker: None,
             tracker_loading: true,
             confirm_src: None,
+            notes: Vec::new(),
+            hushed: Default::default(),
             offer_clean: None,
             more_open: false,
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
@@ -553,7 +565,7 @@ impl App {
                             }
                             self.cfg.save();
                             self.refresh_installed(i);
-                            self.toast(format!("{} {} installed", repos::get(i).title.clone(), tag));
+                            self.notify(ctx, i, format!("{} is ready", repos::get(i).title), format!("{} installed", version_name(&tag)), true);
                             // only after the newest release: picking an older one on purpose should not offer to delete
                             if self.builds[i].releases.iter().find(|r| r.asset.is_some()).map(|r| r.tag == tag).unwrap_or(false) {
                                 self.offer_old_cleanup(i, &tag);
@@ -564,7 +576,7 @@ impl App {
                         }
                         Err(e) => {
                             self.builds[i].error = Some(e.clone());
-                            self.toast(format!("Install failed: {}", e.lines().next().unwrap_or("")));
+                            self.notify(ctx, i, format!("{} could not be installed", repos::get(i).title), e.lines().next().unwrap_or("").to_string(), false);
                         }
                     }
                 }
@@ -657,7 +669,7 @@ impl App {
                             self.cfg.save();
                             self.builds[i].error = None;
                             self.refresh_installed(i);
-                            self.toast(format!("{} built from source ({tag})", repos::get(i).title.clone()));
+                            self.notify(ctx, i, format!("{} is built", repos::get(i).title), format!("{} is ready to play", version_name(&tag)), true);
                             self.offer_old_cleanup(i, &tag);
                             if first {
                                 self.guide = Some(i);
@@ -665,7 +677,7 @@ impl App {
                         }
                         Err(e) => {
                             self.builds[i].error = Some(e.clone());
-                            self.toast(format!("Build stopped: {}", e.lines().next().unwrap_or("")));
+                            self.notify(ctx, i, format!("{} did not build", repos::get(i).title), e.lines().next().unwrap_or("").to_string(), false);
                         }
                     }
                 }
@@ -736,6 +748,8 @@ impl App {
         if self.builds[i].progress.is_some() {
             return;
         }
+        self.hushed.remove(&i);
+        self.notes.retain(|n| n.repo != i);
         self.builds[i].progress = Some((0.0, "Starting".into()));
         self.builds[i].error = None;
         let tx = self.tx.clone();
@@ -782,7 +796,13 @@ impl App {
             Some(b) => *b = fresh,
             None => self.builds.push(fresh),
         }
-        self.cfg.extra_repos.push(cfg::ExtraRepo { owner: owner.into(), repo: repo.into(), title: title.into(), tagline: tagline.chars().take(160).collect() });
+        // a built-in project coming back only has to be forgotten as removed
+        let known = repos::get(i);
+        if known.builtin {
+            self.cfg.removed.retain(|id| *id != known.id);
+        } else {
+            self.cfg.extra_repos.push(cfg::ExtraRepo { owner: owner.into(), repo: repo.into(), title: title.into(), tagline: tagline.chars().take(160).collect() });
+        }
         self.cfg.save();
         let (tx1, tx2) = (self.tx.clone(), self.tx.clone());
         std::thread::spawn(move || {
@@ -830,6 +850,8 @@ impl App {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
+        self.hushed.remove(&i);
+        self.notes.retain(|n| n.repo != i);
         self.builds[i].error = None;
         self.builds[i].src = Some(SrcState {
             step: "Starting".into(),
@@ -918,7 +940,7 @@ impl App {
         p.rect_filled(rect, CornerRadius::same(14), Color32::from_rgba_unmultiplied(14, 11, 28, 205));
         p.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, Color32::from_white_alpha(26)), egui::StrokeKind::Inside);
         p.text(rect.left_top() + vec2(14.0, 12.0), Align2::LEFT_TOP, name, FontId::proportional(13.0), MUTED);
-        let shown = ui.ctx().animate_value_with_time(Id::new(("tile", name)), value.unwrap_or(0.0) as f32, 0.9);
+        let shown = ui.ctx().animate_value_with_time(Id::unique(("tile", name)), value.unwrap_or(0.0) as f32, 0.9);
         let txt = if value.is_some() { format!("{:.*}", dec, shown) } else { "-".into() };
         p.text(rect.left_top() + vec2(14.0, 34.0), Align2::LEFT_TOP, txt, FontId::proportional(30.0), TEXT);
         p.text(rect.left_top() + vec2(14.0, 72.0), Align2::LEFT_TOP, unit, FontId::proportional(12.0), MUTED);
@@ -945,7 +967,7 @@ impl App {
                 match &self.bench_running {
                     Some((f, s)) => {
                         ui.vertical(|ui| {
-                            progress_bar(ui, Id::new("bench_pb"), *f, 420.0, t);
+                            progress_bar(ui, Id::unique("bench_pb"), *f, 420.0, t);
                             label(ui, s, 13.0, MUTED);
                         });
                     }
@@ -1056,7 +1078,7 @@ impl eframe::App for App {
 
         let full = ctx.content_rect();
         let mouse = ctx.input(|i| i.pointer.hover_pos());
-        let focus = ctx.animate_value_with_time(Id::new("bg_focus"), if self.page == Page::Play { 1.0 } else { 0.0 }, 0.7);
+        let focus = ctx.animate_value_with_time(Id::unique("bg_focus"), if self.page == Page::Play { 1.0 } else { 0.0 }, 0.7);
         paint_background(ui.painter(), full, t, &self.bg, mouse, focus);
 
         let title = Rect::from_min_size(full.min, vec2(full.width(), TITLE_H));
@@ -1140,6 +1162,7 @@ impl eframe::App for App {
             None => {}
         }
 
+        self.notifications(&ctx);
         self.cleanup_window(&ctx);
         self.guide_window(&ctx);
         self.crash_window(&ctx);

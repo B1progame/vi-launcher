@@ -37,7 +37,7 @@ pub fn black(size: f32) -> FontId {
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let dir = std::path::Path::new(r"C:\Windows\Fonts");
-    let mut load = |fonts: &mut egui::FontDefinitions, key: &str, files: &[&str]| -> bool {
+    let load = |fonts: &mut egui::FontDefinitions, key: &str, files: &[&str]| -> bool {
         for f in files {
             if let Ok(bytes) = std::fs::read(dir.join(f)) {
                 fonts.font_data.insert(key.to_string(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
@@ -371,7 +371,7 @@ pub enum Kind {
 
 pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bool) -> Response {
     let (r, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
-    let id = Id::new(("btn", text, r.min.x as i32, r.min.y as i32));
+    let id = Id::unique(("btn", text, r.min.x as i32, r.min.y as i32));
     let hov = ui.ctx().animate_bool_with_time(id, resp.hovered() && enabled, 0.14);
     let down = resp.is_pointer_button_down_on() && enabled;
     let rr = if down { r.shrink(1.0) } else { r };
@@ -395,7 +395,7 @@ pub fn button(ui: &mut Ui, text: &str, size: egui::Vec2, kind: Kind, enabled: bo
 
 /// The launcher's pink-to-orange, on a rounded rectangle.
 fn brand_fill(p: &Painter, r: Rect, rad: CornerRadius) {
-    let key = Id::new("brand_gradient");
+    let key = Id::unique("brand_gradient");
     let tex = match p.ctx().data(|d| d.get_temp::<TextureHandle>(key)) {
         Some(t) => t,
         None => {
@@ -437,7 +437,7 @@ pub fn hold_button(ui: &mut Ui, key: &str, text: &str, enabled: bool) -> bool {
     let width = |ui: &Ui, s: &str| ui.painter().layout_no_wrap(s.to_string(), FontId::proportional(13.0), MUTED).size().x;
     let w = width(ui, text).max(width(ui, "Keep holding")) + 24.0;
     let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), if enabled { Sense::click_and_drag() } else { Sense::hover() });
-    let id = Id::new(("hold", key));
+    let id = Id::unique(("hold", key));
     let down = enabled && resp.is_pointer_button_down_on();
     let now = ui.input(|i| i.time);
     let (mut part, mut fire) = (0.0f32, false);
@@ -513,8 +513,8 @@ pub fn progress_bar(ui: &mut Ui, id: Id, frac: f32, width: f32, t: f32) {
 
 /// Window button glyphs drawn with lines so no font is needed.
 pub fn caption_button(ui: &mut Ui, rect: Rect, kind: u8) -> Response {
-    let resp = ui.interact(rect, Id::new(("cap", kind)), Sense::click());
-    let hov = ui.ctx().animate_bool_with_time(Id::new(("caph", kind)), resp.hovered(), 0.12);
+    let resp = ui.interact(rect, Id::unique(("cap", kind)), Sense::click());
+    let hov = ui.ctx().animate_bool_with_time(Id::unique(("caph", kind)), resp.hovered(), 0.12);
     let p = ui.painter();
     let hover_col = if kind == 2 { Color32::from_rgb(232, 64, 80) } else { Color32::from_white_alpha(40) };
     p.rect_filled(rect, CornerRadius::ZERO, alpha(hover_col, (hov * 255.0) as u8));
@@ -539,7 +539,7 @@ pub fn caption_button(ui: &mut Ui, rect: Rect, kind: u8) -> Response {
 /// with its first letter on top. Each name always gets the same, distinct mark.
 pub fn generic_logo(ui: &Ui, name: &str, rect: Rect, _radius: u8) {
     let h = name.bytes().fold(2166136261u32, |a, b| (a ^ b as u32).wrapping_mul(16777619));
-    let key = Id::new(("gen_logo", name.to_string()));
+    let key = Id::unique(("gen_logo", name.to_string()));
     let tex = match ui.ctx().data(|d| d.get_temp::<TextureHandle>(key)) {
         Some(t) => t,
         None => {

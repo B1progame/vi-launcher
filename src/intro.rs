@@ -90,7 +90,7 @@ impl App {
         let done = steps.iter().filter(|s| s.1).count();
         let video_end = n as f32 / FPS;
         // the whole window can be dragged while the film plays; a plain click still skips it
-        let grab = ui.interact(full, Id::new("intro_grab"), Sense::click_and_drag());
+        let grab = ui.interact(full, Id::unique("intro_grab"), Sense::click_and_drag());
         if grab.drag_started() {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
@@ -189,7 +189,7 @@ slowest decode: {:.2} ms
             let y0 = full.top() + full.height() * 0.855;
             let status = steps.iter().find(|s| !s.1).map(|s| format!("{}...", s.0)).unwrap_or_else(|| "Ready".to_string());
             p.text(pos2(cx, y0), Align2::CENTER_CENTER, status, FontId::proportional(12.5), alpha(Color32::from_gray(215), ta));
-            let frac = ui.ctx().animate_value_with_time(Id::new("intro_prog"), (done as f32 / steps.len() as f32).min(ease_out(t / 5.0)), 0.4);
+            let frac = ui.ctx().animate_value_with_time(Id::unique("intro_prog"), (done as f32 / steps.len() as f32).min(ease_out(t / 5.0)), 0.4);
             let bar = Rect::from_center_size(pos2(cx, y0 + 24.0), vec2(230.0, 3.0));
             p.rect_filled(bar, CornerRadius::same(2), alpha(Color32::WHITE, (ta as f32 * 0.14) as u8));
             p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, 3.0)), CornerRadius::same(2), alpha(lerp_color(PINK, ORANGE, frac), ta));

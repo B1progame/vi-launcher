@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="VI Launcher: find, build and run community compatibility builds">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b0818"/>
+      <stop offset="0.62" stop-color="#241142"/>
+      <stop offset="1" stop-color="#5a1a5e"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffdd78"/>
+      <stop offset="0.4" stop-color="#ff8c4c"/>
+      <stop offset="0.72" stop-color="#ff378c"/>
+      <stop offset="1" stop-color="#963edc"/>
+    </linearGradient>
+    <linearGradient id="rule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff3d8b"/>
+      <stop offset="1" stop-color="#ff9f43"/>
+    </linearGradient>
+    <mask id="slats">
+      <rect width="1200" height="320" fill="#fff"/>
+      <g fill="#000">
+        <rect x="760" y="196" width="400" height="3"/>
+        <rect x="760" y="214" width="400" height="5"/>
+        <rect x="760" y="234" width="400" height="7"/>
+        <rect x="760" y="256" width="400" height="9"/>
+      </g>
+    </mask>
+    <clipPath id="card"><rect width="1200" height="320" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1200" height="320" fill="url(#sky)"/>
+    <circle cx="960" cy="180" r="118" fill="url(#sun)" mask="url(#slats)"/>
+    <rect y="268" width="1200" height="52" fill="#0b0818"/>
+    <rect y="267" width="1200" height="2" fill="#ff3d8b" opacity="0.7"/>
+    <g stroke="#ff3d8b" stroke-opacity="0.28" stroke-width="1">
+      <path d="M600 268 L-200 320 M600 268 L100 320 M600 268 L380 320 M600 268 L600 320 M600 268 L820 320 M600 268 L1100 320 M600 268 L1400 320"/>
+      <path d="M0 281 H1200 M0 298 H1200"/>
+    </g>
+    <g font-family="'Segoe UI Black','Segoe UI',Helvetica,Arial,sans-serif" font-weight="900">
+      <text x="72" y="168" font-size="112" fill="url(#sun)">VI</text>
+      <text x="210" y="168" font-size="62" fill="#ffffff" letter-spacing="6">LAUNCHER</text>
+    </g>
+    <rect x="76" y="203" width="54" height="4" rx="2" fill="url(#rule)"/>
+    <text x="148" y="211" font-family="'Segoe UI',Helvetica,Arial,sans-serif" font-weight="700" font-size="17" letter-spacing="3" fill="#d9d0ee">FIND A BUILD  /  RUN IT  /  WATCH IT</text>
+  </g>
+</svg>

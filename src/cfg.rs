@@ -40,6 +40,9 @@ pub struct Config {
     pub autostart: bool,
     #[serde(default)]
     pub seen_tracker: Vec<String>,
+    /// Built-in projects the user deleted.
+    #[serde(default)]
+    pub removed: Vec<String>,
     #[serde(default)]
     pub launch_args: HashMap<String, String>,
     #[serde(default)]

@@ -96,12 +96,11 @@ impl App {
                         let row_w = ui.available_width();
                         let idle = b.progress.is_none() && b.src.is_none();
 
-                        let has = !repo.builtin || extras::has_files(&repo.id);
                         card_header(
                             ui,
                             &repo.title,
                             &repo.tagline,
-                            if has { 300.0 } else { 160.0 },
+                            300.0,
                             |ui, lr| shell::repo_logo_with(&self.logos, ui, i, lr, 11),
                             |ui| {
                                 if quiet(ui, "GitHub", MUTED, true).clicked() {
@@ -110,8 +109,7 @@ impl App {
                                 if quiet(ui, "Refresh", MUTED, !b.loading).clicked() {
                                     refresh = Some(i);
                                 }
-                                // built-in projects stay listed, so there is only something to delete once files exist
-                                if has && hold_button(ui, &format!("del-{}", repo.id), "Hold to delete", idle) {
+                                if hold_button(ui, &format!("del-{}", repo.id), "Hold to delete", idle) {
                                     delete = Some(i);
                                 }
                             },
@@ -183,7 +181,7 @@ impl App {
                         // the newest release, if it is not on disk yet
                         let newest = b.releases.iter().position(|r| r.asset.is_some());
                         if let Some((f, s)) = &b.progress {
-                            progress_bar(ui, Id::new(("pb", i)), *f, ui.available_width(), t);
+                            progress_bar(ui, Id::unique(("pb", i)), *f, ui.available_width(), t);
                             label(ui, s, 12.5, MUTED);
                         } else if b.loading {
                             label(ui, "Loading releases...", 13.0, MUTED);
@@ -210,7 +208,7 @@ impl App {
 
                         // newest source
                         if let Some(s) = &b.src {
-                            progress_bar(ui, Id::new(("srcpb", i)), s.frac, ui.available_width(), t);
+                            progress_bar(ui, Id::unique(("srcpb", i)), s.frac, ui.available_width(), t);
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 label(ui, &s.step, 13.0, TEXT);
@@ -246,7 +244,7 @@ impl App {
                         }
 
                         // rarely used things
-                        let open_id = Id::new(("manage", repo.id.clone()));
+                        let open_id = Id::unique(("manage", repo.id.clone()));
                         let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
                         if quiet(ui, if open { "Hide options" } else { "Manage" }, MUTED, true).clicked() {
                             open = !open;

@@ -5,11 +5,11 @@ use super::*;
 use eframe::egui::{LayerId, Order, Shape};
 
 pub fn set_target(ctx: &egui::Context, key: &str, rect: Rect) {
-    ctx.data_mut(|d| d.insert_temp(Id::new(("tour_target", key.to_string())), rect));
+    ctx.data_mut(|d| d.insert_temp(Id::unique(("tour_target", key.to_string())), rect));
 }
 
 fn get_target(ctx: &egui::Context, key: &str) -> Option<Rect> {
-    ctx.data(|d| d.get_temp::<Rect>(Id::new(("tour_target", key.to_string()))))
+    ctx.data(|d| d.get_temp::<Rect>(Id::unique(("tour_target", key.to_string()))))
 }
 
 #[derive(Clone)]
@@ -126,8 +126,8 @@ impl App {
         }
         let a = t - tr.t0;
         let dim_k = ease_out(a / 0.45);
-        let dim = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("tour_dim")));
-        let cur = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("tour_cursor")));
+        let dim = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("tour_dim")));
+        let cur = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("tour_cursor")));
         let shade = Color32::from_black_alpha((170.0 * dim_k) as u8);
         let hole = target.map(|r| r.expand(9.0));
         match hole {
@@ -164,7 +164,7 @@ impl App {
         arrow(&cur, pos, 1.35 - press, (255.0 * dim_k) as u8);
 
         // block clicks on the app underneath while the tour runs
-        egui::Area::new(Id::new("tour_block")).order(Order::Foreground).fixed_pos(full.min).show(ctx, |ui| {
+        egui::Area::new(Id::unique("tour_block")).order(Order::Foreground).fixed_pos(full.min).show(ctx, |ui| {
             ui.allocate_exact_size(full.size(), Sense::click_and_drag());
         });
 
@@ -183,7 +183,7 @@ impl App {
         let mut next = false;
         let mut back = false;
         let mut stop = false;
-        egui::Area::new(Id::new("tour_card")).order(Order::Tooltip).fixed_pos(cpos + vec2(0.0, (1.0 - dim_k) * 12.0)).show(ctx, |ui| {
+        egui::Area::new(Id::unique("tour_card")).order(Order::Tooltip).fixed_pos(cpos + vec2(0.0, (1.0 - dim_k) * 12.0)).show(ctx, |ui| {
             ui.multiply_opacity(dim_k);
             glass().fill(Color32::from_rgb(20, 15, 40)).show(ui, |ui| {
                 ui.set_width(cw - 36.0);
