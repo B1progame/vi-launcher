@@ -222,6 +222,8 @@ struct App {
     hushed: std::collections::HashSet<usize>,
     /// A newer version just arrived: (project, its tag, the older versions on disk) waiting for a yes or no.
     offer_clean: Option<(usize, String, Vec<String>)>,
+    /// A version the user asked to delete and has not confirmed yet.
+    confirm_del: Option<(usize, String)>,
     more_open: bool,
     guide: Option<usize>,
     tour: Option<tour::Tour>,
@@ -463,6 +465,7 @@ impl App {
             notes: Vec::new(),
             hushed: Default::default(),
             offer_clean: None,
+            confirm_del: None,
             more_open: false,
             guide: std::env::var("GTA6_GUIDE").ok().and_then(|v| v.parse().ok()),
             tour: None,
@@ -1186,6 +1189,7 @@ impl eframe::App for App {
 
         self.notifications(&ctx);
         self.cleanup_window(&ctx);
+        self.delete_window(&ctx);
         self.guide_window(&ctx);
         self.crash_window(&ctx);
         self.shortcuts(&ctx, t);

@@ -109,6 +109,15 @@ mod tests {
         assert!(crate::extras::build_folders("").is_empty());
         assert_eq!(crate::extras::build_folders("larp").len(), 2);
     }
+
+    #[test]
+    fn same_repository_name_gets_its_own_id() {
+        let a = add("gamingwithhomie", "larp", "CNF", "");
+        let b = add("larpcity", "larp", "LarpCity", "");
+        assert_ne!(a, b);
+        assert_ne!(get(a).id, get(b).id);
+        assert_eq!(index_of_id(&get(b).id), Some(b));
+    }
 }
 
 fn make_id(repo: &str) -> String {
@@ -132,8 +141,13 @@ pub fn add(owner: &str, repo: &str, title: &str, tagline: &str) -> usize {
         return i;
     }
     let mut l = list().write().expect("repo list");
+    // two owners can publish a repository with the same name; each project needs its own folders and its own selection
+    let mut id = make_id(repo);
+    if l.iter().any(|r| r.id == id) {
+        id = make_id(&format!("{owner}-{repo}"));
+    }
     l.push(Arc::new(Repo {
-        id: make_id(repo),
+        id,
         owner: owner.into(),
         repo: repo.into(),
         title: title.into(),

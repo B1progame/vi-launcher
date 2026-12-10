@@ -280,6 +280,44 @@ impl App {
         }
     }
 
+    /// "Delete this version?" with the project and the version named, so nothing goes by accident.
+    pub fn delete_window(&mut self, ctx: &egui::Context) {
+        let Some((i, tag)) = self.confirm_del.clone() else { return };
+        let mut answer: Option<bool> = None;
+        egui::Window::new("Delete version")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(glass().fill(Color32::from_rgb(18, 14, 36)))
+            .show(ctx, |ui| {
+                ui.set_width(430.0);
+                strong(ui, "Delete this version?", 18.0);
+                ui.add_space(6.0);
+                label(ui, &format!("{}  ·  {}", repos::get(i).title, version_name(&tag)), 13.5, TEXT);
+                ui.add_space(4.0);
+                label(ui, "Its files are removed from this PC. Other versions and projects are not touched.", 12.5, MUTED);
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if button(ui, "Delete", vec2(120.0, 38.0), Kind::Primary, true).clicked() {
+                        answer = Some(true);
+                    }
+                    if button(ui, "Cancel", vec2(110.0, 38.0), Kind::Ghost, true).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        if ctx.input(|k| k.key_pressed(egui::Key::Escape)) {
+            answer = Some(false);
+        }
+        if let Some(yes) = answer {
+            self.confirm_del = None;
+            if yes {
+                self.delete_version(i, &tag);
+            }
+        }
+    }
+
     /// Delete one version of a project. If Play pointed at it, it moves to another installed one.
     pub fn delete_version(&mut self, i: usize, tag: &str) {
         let repo = repos::get(i);

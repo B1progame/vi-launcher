@@ -167,7 +167,7 @@ impl App {
                                 if quiet(ui, "Folder", MUTED, true).clicked() {
                                     open_path(&net::build_dir(&repo.id, tag));
                                 }
-                                if hold_button(ui, &format!("ver-{}-{tag}", repo.id), "Delete", idle) {
+                                if quiet(ui, "Delete", MUTED, idle).clicked() {
                                     delete_one = Some((i, tag.clone()));
                                 }
                                 if lit {
@@ -334,8 +334,8 @@ impl App {
         if args_changed {
             self.cfg.save();
         }
-        if let Some((i, tag)) = delete_one {
-            self.delete_version(i, &tag);
+        if let Some(v) = delete_one {
+            self.confirm_del = Some(v);
         }
         if let Some(i) = delete {
             self.delete_build(i);
