@@ -65,6 +65,7 @@ impl App {
         let mut delete_one: Option<(usize, String)> = None;
         let mut args_changed = false;
         let mut src_stop: Option<usize> = None;
+        let mut new_order: Option<Vec<String>> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             self.builds_recommended(ui);
             strong(ui, "Your builds", 18.0);
@@ -73,8 +74,12 @@ impl App {
             order.sort_by_key(|k| {
                 let r = repos::get(*k);
                 let key = format!("{}/{}", r.owner, r.repo).to_lowercase();
-                matches!(&self.tracker, Some(Ok(tr)) if tr.taken.iter().any(|(x, _)| *x == key))
+                let taken = matches!(&self.tracker, Some(Ok(tr)) if tr.taken.iter().any(|(x, _)| *x == key));
+                (taken, self.cfg.card_order.iter().position(|id| *id == r.id).unwrap_or(usize::MAX), *k)
             });
+            let drag_id = Id::unique("card_drag");
+            let mut dragging: Option<usize> = ui.ctx().data(|d| d.get_temp::<usize>(drag_id));
+            let mut cards: Vec<(usize, Rect)> = Vec::new();
             for (pos, i) in order.into_iter().enumerate() {
                 let repo = repos::get(i);
                 let taken: Option<String> = match &self.tracker {
@@ -83,7 +88,7 @@ impl App {
                 };
                 let blocked = taken.is_some() || self.builds[i].error.as_deref().map(|e| e.contains("blocked this project")).unwrap_or(false);
                 let b = &mut self.builds[i];
-                egui::Frame::new()
+                let card = egui::Frame::new()
                     .fill(Color32::from_rgba_unmultiplied(15, 13, 26, 232))
                     .stroke(Stroke::new(1.0, Color32::from_white_alpha(LINE)))
                     .corner_radius(CornerRadius::same(14))
@@ -319,9 +324,62 @@ impl App {
                             }
                         }
                     });
+                // the grip at the left edge: drag a card up or down
+                let rect = card.response.rect;
+                cards.push((i, rect));
+                let grip = Rect::from_min_size(rect.left_top() + vec2(3.0, 18.0), vec2(16.0, 50.0));
+                let gr = ui.interact(grip, Id::unique(("grip", i)), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab).on_hover_text("Drag to move this project");
+                if gr.drag_started() {
+                    dragging = Some(i);
+                }
+                let hot = gr.hovered() || dragging == Some(i);
+                for cx in 0..2 {
+                    for cy in 0..3 {
+                        ui.painter().circle_filled(grip.center() + vec2(-3.0 + 6.0 * cx as f32, -8.0 + 8.0 * cy as f32), 1.7, if hot { PINK } else { alpha(MUTED, 120) });
+                    }
+                }
                 ui.add_space(12.0);
             }
+            if let Some(d) = dragging {
+                let others: Vec<&(usize, Rect)> = cards.iter().filter(|c| c.0 != d).collect();
+                let py = ui.input(|i| i.pointer.latest_pos().map(|p| p.y)).unwrap_or(0.0);
+                let target = others.iter().filter(|c| c.1.center().y < py).count();
+                if let Some(c) = cards.iter().find(|c| c.0 == d) {
+                    ui.painter().rect_filled(c.1, CornerRadius::same(14), Color32::from_black_alpha(110));
+                }
+                let y = match others.get(target) {
+                    Some(c) => c.1.top() - 7.0,
+                    None => others.last().map(|c| c.1.bottom() + 7.0).unwrap_or(0.0),
+                };
+                if let Some(c) = others.first() {
+                    ui.painter().rect_filled(Rect::from_min_size(pos2(c.1.left(), y - 1.5), vec2(c.1.width(), 3.0)), CornerRadius::same(2), PINK);
+                }
+                // near the edge of the page the list scrolls on its own
+                let clip = ui.clip_rect();
+                if py < clip.top() + 70.0 {
+                    ui.scroll_with_delta(vec2(0.0, 9.0));
+                } else if py > clip.bottom() - 70.0 {
+                    ui.scroll_with_delta(vec2(0.0, -9.0));
+                }
+                ui.ctx().request_repaint();
+                if ui.input(|i| !i.pointer.primary_down()) {
+                    let mut ids: Vec<String> = others.iter().map(|c| repos::get(c.0).id.clone()).collect();
+                    ids.insert(target.min(ids.len()), repos::get(d).id.clone());
+                    new_order = Some(ids);
+                    dragging = None;
+                }
+            }
+            match dragging {
+                Some(d) => ui.ctx().data_mut(|m| {
+                    m.insert_temp(drag_id, d);
+                }),
+                None => ui.ctx().data_mut(|m| m.remove::<usize>(drag_id)),
+            }
         });
+        if let Some(o) = new_order {
+            self.cfg.card_order = o;
+            self.cfg.save();
+        }
         if let Some(i) = update_now {
             self.update_build(i);
         }

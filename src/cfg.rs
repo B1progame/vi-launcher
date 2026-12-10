@@ -32,6 +32,9 @@ pub struct Config {
     pub extra_repos: Vec<ExtraRepo>,
     #[serde(default)]
     pub skip_intro: bool,
+    /// The order of the project cards on the Builds page, as project ids. The user drags them.
+    #[serde(default)]
+    pub card_order: Vec<String>,
     /// The older, sunset start film. Off means the new cinematic one.
     #[serde(default)]
     pub intro_classic: bool,
