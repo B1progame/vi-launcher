@@ -62,16 +62,15 @@ fn card(ui: &mut Ui, logos: &Logos, c: &Card) -> (bool, bool) {
 }
 
 impl App {
-    /// A finished (or failed) job. It stays until closed, and the taskbar flashes if you are elsewhere.
+    /// A finished (or failed) job. It stays until closed.
     pub fn notify(&mut self, ctx: &egui::Context, repo: usize, title: String, text: String, ok: bool) {
         self.notes.retain(|n| n.repo != repo);
         self.notes.push(Note { repo, title, text, ok });
         if self.notes.len() > 3 {
             self.notes.remove(0);
         }
-        if !ctx.input(|i| i.focused) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
-        }
+        // no taskbar flashing: Windows keeps the icon orange until the window is clicked, which looked like a bug
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::None));
     }
 
     pub fn notifications(&mut self, ctx: &egui::Context) {
