@@ -70,7 +70,7 @@ impl App {
             self.notes.remove(0);
         }
         // no taskbar flashing: Windows keeps the icon orange until the window is clicked, which looked like a bug
-        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::None));
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
     }
 
     pub fn notifications(&mut self, ctx: &egui::Context) {
