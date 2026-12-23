@@ -41,7 +41,7 @@ impl App {
                 v.push(step(
                     "DLSS and frame generation need NVIDIA's files",
                     "They are NVIDIA's, so they are not included. The project's README explains how to fetch them once (about 70 MB). Frame generation needs an RTX 40 or newer card.",
-                    Some(("Open the README", Act::Url(format!("https://github.com/{}/{}#readme", r.owner, r.repo)))),
+                    Some(("Open the README", Act::Url(format!("{}#readme", r.web_url())))),
                 ));
             }
             "foxhound" => {
@@ -60,7 +60,7 @@ impl App {
                 v.push(step(
                     "Read the project's requirements",
                     "Every project sets up a little differently. Its README lists what the build needs and how to point it at your game.",
-                    Some(("Open the README", Act::Url(format!("https://github.com/{}/{}#readme", r.owner, r.repo)))),
+                    Some(("Open the README", Act::Url(format!("{}#readme", r.web_url())))),
                 ));
             }
         }

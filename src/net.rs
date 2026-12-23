@@ -19,6 +19,8 @@ pub struct Asset {
     pub digest: Option<String>,
 }
 
+use crate::repos::{self, Host};
+
 #[derive(Clone)]
 pub struct Release {
     pub tag: String,
@@ -51,6 +53,11 @@ pub fn gh_error(e: ureq::Error) -> String {
 /// GitHub API GET with a short disk cache. Unauthenticated GitHub allows 60 requests an hour,
 /// so restarting the launcher must not spend them all. A stale copy is used when GitHub cannot be reached.
 pub fn github_json(key: &str, ttl_secs: u64, url: &str) -> Result<Value, String> {
+    api_json(Host::GitHub, key, ttl_secs, url)
+}
+
+/// The same for any of the supported hosts.
+pub fn api_json(host: Host, key: &str, ttl_secs: u64, url: &str) -> Result<Value, String> {
     let dir = data_dir().join("cache");
     let path = dir.join(format!("{key}.json"));
     let now = std::time::SystemTime::now()
@@ -72,7 +79,7 @@ pub fn github_json(key: &str, ttl_secs: u64, url: &str) -> Result<Value, String>
             .header("User-Agent", "vi-launcher")
             .header("Accept", "application/vnd.github+json")
             .call()
-            .map_err(gh_error)?;
+            .map_err(|e| gh_error(e).replace("GitHub", host.name()))?;
         resp.body_mut().read_json::<Value>().map_err(|e| format!("Bad response: {e}"))
     })();
     match fresh {
@@ -118,15 +125,54 @@ fn pick_asset(repo: &RepoDef, assets: &[Value]) -> Option<Asset> {
         .cloned()
 }
 
+/// A GitLab release in the shape GitHub uses. Release links may point anywhere, so only files on gitlab.com
+/// are kept, and the file name is made safe because it becomes a name on disk.
+fn gitlab_release(r: &Value) -> Value {
+    let assets: Vec<Value> = r["assets"]["links"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| {
+            let url = a["direct_asset_url"].as_str().or_else(|| a["url"].as_str())?;
+            if !url.starts_with("https://gitlab.com/") {
+                return None;
+            }
+            let label = a["name"].as_str().unwrap_or("");
+            let has_kind = |n: &str| n.to_lowercase().ends_with(".zip") || n.to_lowercase().ends_with(".exe");
+            let name = if has_kind(label) { label } else { url.split('?').next()?.rsplit('/').next()? };
+            let name = safe_name(name);
+            (has_kind(&name) && !name.starts_with('.')).then(|| serde_json::json!({ "name": name, "browser_download_url": url }))
+        })
+        .collect();
+    serde_json::json!({ "tag_name": r["tag_name"], "published_at": r["released_at"], "body": r["description"], "assets": assets })
+}
+
 pub fn fetch_releases(repo: &RepoDef) -> Result<Vec<Release>, String> {
-    let url = format!(
-        "https://api.github.com/repos/{}/{}/releases?per_page=20",
-        repo.owner, repo.repo
-    );
-    let v = github_json(&format!("releases-{}", repo.id), 600, &url)?;
-    let arr = v.as_array().ok_or("Unexpected GitHub response")?;
+    let (host, owner) = repos::split_owner(&repo.owner);
+    let url = match host {
+        Host::GitHub => format!("https://api.github.com/repos/{owner}/{}/releases?per_page=20", repo.repo),
+        Host::GitLab => format!("https://gitlab.com/api/v4/projects/{owner}%2F{}/releases?per_page=20", repo.repo),
+        Host::Codeberg => format!("https://codeberg.org/api/v1/repos/{owner}/{}/releases?limit=20", repo.repo),
+    };
+    let v = api_json(host, &format!("releases-{}", repo.id), 600, &url)?;
+    let mut arr = v.as_array().ok_or("Unexpected response")?.clone();
+    if host == Host::GitLab {
+        arr = arr.iter().map(gitlab_release).collect();
+    }
+    if host == Host::Codeberg {
+        // same shape as GitHub, but the file names are not restricted there
+        for r in &mut arr {
+            if let Some(a) = r["assets"].as_array_mut() {
+                for x in a.iter_mut() {
+                    let n = safe_name(x["name"].as_str().unwrap_or(""));
+                    x["name"] = if n.starts_with('.') { Value::Null } else { Value::String(n) };
+                }
+            }
+        }
+    }
     let mut out = Vec::new();
-    for r in arr {
+    for r in &arr {
         if r["draft"].as_bool().unwrap_or(false) {
             continue;
         }
@@ -434,4 +480,37 @@ pub fn apply_update(u: &Update, mut progress: impl FnMut(f32)) -> Result<(), Str
     std::process::Command::new(&exe).spawn().map_err(|e| e.to_string())?;
     progress(1.0);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gitlab_links_stay_on_gitlab_and_get_safe_names() {
+        let r = serde_json::json!({ "tag_name": "v1", "released_at": "2026-01-02T00:00:00Z", "description": "notes", "assets": { "links": [
+            { "name": "tool windows.zip", "url": "https://gitlab.com/a/b/uploads/x/tool.zip" },
+            { "name": "evil.exe", "url": "https://example.org/evil.exe" },
+            { "name": "Windows build", "url": "https://gitlab.com/a/b/uploads/y/app.exe" },
+            { "name": "..\\..\\x.exe", "url": "https://gitlab.com/a/b/x.exe" }
+        ] } });
+        let v = gitlab_release(&r);
+        let names: Vec<&str> = v["assets"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["tool_windows.zip", "app.exe"]);
+        assert_eq!(v["published_at"], "2026-01-02T00:00:00Z");
+    }
+
+    /// Talks to the real hosts: cargo test --release -- --ignored
+    #[test]
+    #[ignore]
+    fn real_public_projects_answer() {
+        for link in ["https://codeberg.org/forgejo/forgejo", "https://gitlab.com/gitlab-org/cli"] {
+            let (o, r) = repos::parse_link(link).unwrap();
+            let def = repos::get(repos::add(&o, &r, "test", ""));
+            let rel = fetch_releases(&def).unwrap();
+            let head = crate::srcbuild::fetch_head(&def).unwrap();
+            println!("{link}: {} releases, newest {}, head {} {}", rel.len(), rel[0].tag, head.sha, head.date);
+            assert!(!rel.is_empty() && head.sha.len() == 7 && !head.date.is_empty());
+        }
+    }
 }

@@ -19,6 +19,8 @@ use crate::{
     net::{self, RepoDef},
 };
 
+use crate::repos::Host;
+
 #[derive(Clone)]
 pub struct Head {
     pub sha: String,
@@ -28,9 +30,21 @@ pub struct Head {
 
 /// Newest commit on the default branch.
 pub fn fetch_head(repo: &RepoDef) -> Result<Head, String> {
-    let url = format!("https://api.github.com/repos/{}/{}/commits?per_page=1", repo.owner, repo.repo);
-    let v = net::github_json(&format!("head-{}", repo.id), 600, &url)?;
+    let (host, owner) = crate::repos::split_owner(&repo.owner);
+    let url = match host {
+        Host::GitHub => format!("https://api.github.com/repos/{owner}/{}/commits?per_page=1", repo.repo),
+        Host::GitLab => format!("https://gitlab.com/api/v4/projects/{owner}%2F{}/repository/commits?per_page=1", repo.repo),
+        Host::Codeberg => format!("https://codeberg.org/api/v1/repos/{owner}/{}/commits?limit=1", repo.repo),
+    };
+    let v = net::api_json(host, &format!("head-{}", repo.id), 600, &url)?;
     let c = v.get(0).ok_or("No commits found")?;
+    if host == Host::GitLab {
+        return Ok(Head {
+            sha: c["id"].as_str().unwrap_or("").chars().take(7).collect(),
+            date: c["committed_date"].as_str().unwrap_or("").chars().take(10).collect(),
+            msg: c["title"].as_str().unwrap_or("").to_string(),
+        });
+    }
     Ok(Head {
         sha: c["sha"].as_str().unwrap_or("").chars().take(7).collect(),
         date: c["commit"]["committer"]["date"].as_str().unwrap_or("").chars().take(10).collect(),
@@ -120,7 +134,7 @@ pub fn build_newest(
 
     let src = data_dir().join("src").join(&repo.id);
     fs::create_dir_all(src.parent().unwrap_or(&src)).map_err(|e| e.to_string())?;
-    let url = format!("https://github.com/{}/{}", repo.owner, repo.repo);
+    let url = repo.web_url();
 
     if src.join(".git").is_dir() {
         step("Fetching the newest commit", 0.04);
@@ -191,7 +205,7 @@ pub fn build_newest(
                 c.args(["-p", "victory"]);
             }
         } else {
-            return Err("This project does not use Cargo, so the launcher cannot build it automatically. Open its GitHub page for build steps.".into());
+            return Err("This project does not use Cargo, so the launcher cannot build it automatically. Open its project page for build steps.".into());
         }
         c.current_dir(&src);
         run(c, cancel, &mut counting)?

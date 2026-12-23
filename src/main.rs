@@ -819,6 +819,23 @@ impl App {
 
     /// Adds a project (from Discover or the start screen) to the list and starts reading its releases.
     /// False if nothing was added (already listed, or not a real "owner/name").
+    /// A pasted project link. Projects the tracker lists as taken down stay out, also as a copy on another host.
+    pub fn add_by_link(&mut self, link: &str) -> Result<String, String> {
+        let (owner, repo) = repos::parse_link(link).ok_or("Paste a link like https://codeberg.org/name/project (GitHub, GitLab or Codeberg)")?;
+        let host = repos::split_owner(&owner).0;
+        if let Some(Ok(t)) = &self.tracker {
+            let taken = |x: &str| if host == repos::Host::GitHub { x == format!("{owner}/{repo}").to_lowercase() } else { x.rsplit('/').next() == Some(repo.to_lowercase().as_str()) };
+            if t.taken.iter().any(|(x, _)| taken(x)) {
+                return Err("The community tracker lists this project as taken down or gone".into());
+            }
+        }
+        let tagline = format!("Added by link from {}. Check its source before using it.", host.name());
+        if !self.add_repo(&owner, &repo, &repo, &tagline) {
+            return Err("That project is already in your launcher".into());
+        }
+        Ok(repo)
+    }
+
     pub fn add_repo(&mut self, owner: &str, repo: &str, title: &str, tagline: &str) -> bool {
         if !repos::valid(owner, repo) || repos::index_of_repo(&format!("{owner}/{repo}")).is_some() {
             return false;
@@ -1196,7 +1213,7 @@ impl eframe::App for App {
                     ui.set_width(470.0);
                     strong(ui, &format!("Build {} from source?", repos::get(i).title.clone()), 18.0);
                     ui.add_space(6.0);
-                    label(ui, &format!("This downloads the source of {}/{} from GitHub and compiles it on your PC. The project's own build commands run with your user rights, so only continue if you trust it.", repos::get(i).owner.clone(), repos::get(i).repo.clone()), 13.0, TEXT);
+                    label(ui, &format!("This downloads the source of {}/{} from {} and compiles it on your PC. The project's own build commands run with your user rights, so only continue if you trust it.", repos::split_owner(&repos::get(i).owner).1, repos::get(i).repo.clone(), repos::get(i).host().name()), 13.0, TEXT);
                     ui.add_space(6.0);
                     label(ui, "It needs Git, Rust and the Visual Studio C++ build tools, about 10 GB of free disk space and 10 to 30 minutes. Rust may download the exact toolchain the project pins.", 12.5, MUTED);
                     ui.add_space(12.0);

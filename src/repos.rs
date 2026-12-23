@@ -14,6 +14,73 @@ pub struct Repo {
     pub builtin: bool,
 }
 
+/// Where a project lives. The config keeps GitHub owners as plain names and the others as "gitlab:name" or
+/// "codeberg:name". Only these three public hosts exist: each has its own takedown process.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Host {
+    GitHub,
+    GitLab,
+    Codeberg,
+}
+
+impl Host {
+    pub fn name(self) -> &'static str {
+        match self {
+            Host::GitHub => "GitHub",
+            Host::GitLab => "GitLab",
+            Host::Codeberg => "Codeberg",
+        }
+    }
+
+    pub fn domain(self) -> &'static str {
+        match self {
+            Host::GitHub => "github.com",
+            Host::GitLab => "gitlab.com",
+            Host::Codeberg => "codeberg.org",
+        }
+    }
+}
+
+pub fn split_owner(owner: &str) -> (Host, &str) {
+    match owner.split_once(':') {
+        Some(("gitlab", n)) => (Host::GitLab, n),
+        Some(("codeberg", n)) => (Host::Codeberg, n),
+        _ => (Host::GitHub, owner),
+    }
+}
+
+impl Repo {
+    pub fn host(&self) -> Host {
+        split_owner(&self.owner).0
+    }
+
+    pub fn web_url(&self) -> String {
+        let (h, o) = split_owner(&self.owner);
+        format!("https://{}/{o}/{}", h.domain(), self.repo)
+    }
+}
+
+/// A pasted project link ("https://codeberg.org/name/project") as the (owner, repo) pair the launcher stores.
+pub fn parse_link(link: &str) -> Option<(String, String)> {
+    let l = link.trim();
+    let l = l.strip_prefix("https://").unwrap_or(l);
+    let l = l.strip_prefix("www.").unwrap_or(l);
+    let mut parts = l.split(['?', '#']).next()?.trim_end_matches('/').split('/');
+    let (domain, owner, repo) = (parts.next()?.to_lowercase(), parts.next()?, parts.next()?);
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let plain = |s: &str| safe_part(s) && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    if !plain(owner) || !plain(repo) {
+        return None;
+    }
+    let owner = match domain.as_str() {
+        "github.com" => owner.to_string(),
+        "gitlab.com" => format!("gitlab:{owner}"),
+        "codeberg.org" => format!("codeberg:{owner}"),
+        _ => return None,
+    };
+    Some((owner, repo.to_string()))
+}
+
 static LIST: OnceLock<RwLock<Vec<Arc<Repo>>>> = OnceLock::new();
 
 /// Projects the user deleted this session. The list keeps its order (worker threads refer to it by index);
@@ -108,6 +175,20 @@ mod tests {
         assert!(!safe_part(""));
         assert!(crate::extras::build_folders("").is_empty());
         assert_eq!(crate::extras::build_folders("larp").len(), 2);
+    }
+
+    #[test]
+    fn links_from_the_three_hosts_only() {
+        let p = |l| parse_link(l).map(|(o, r)| format!("{o}/{r}"));
+        assert_eq!(p("https://github.com/a/b").as_deref(), Some("a/b"));
+        assert_eq!(p("https://codeberg.org/a/b.git").as_deref(), Some("codeberg:a/b"));
+        assert_eq!(p("gitlab.com/a/b/-/releases").as_deref(), Some("gitlab:a/b"));
+        assert_eq!(p("https://git.example.org/a/b"), None);
+        assert_eq!(p("https://gitlab.com.example.org/a/b"), None);
+        assert_eq!(p("http://github.com/a/b"), None);
+        assert_eq!(p("https://github.com/a/.."), None);
+        assert_eq!(p("https://github.com/a"), None);
+        assert_eq!(split_owner("codeberg:a"), (Host::Codeberg, "a"));
     }
 
     #[test]

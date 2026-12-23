@@ -108,8 +108,8 @@ impl App {
                             300.0,
                             |ui, lr| shell::repo_logo_with(&self.logos, ui, i, lr, 11),
                             |ui| {
-                                if quiet(ui, "GitHub", MUTED, true).clicked() {
-                                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/{}", repo.owner, repo.repo)));
+                                if quiet(ui, repo.host().name(), MUTED, true).clicked() {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(repo.web_url()));
                                 }
                                 if quiet(ui, "Refresh", MUTED, !b.loading).clicked() {
                                     refresh = Some(i);
@@ -165,7 +165,7 @@ impl App {
                                         format!("{size}  ·  {}", r.published)
                                     });
                                     let gone = if rel.is_none() && !b.loading && b.error.is_none() { "  ·  no longer listed there" } else { "" };
-                                    (format!("Release {tag}"), format!("Downloaded from GitHub{}{gone}", extra.unwrap_or_default()))
+                                    (format!("Release {tag}"), format!("Downloaded from {}{}{gone}", repo.host().name(), extra.unwrap_or_default()))
                                 }
                             };
                             row(ui, lit, &title, &sub, |ui| {

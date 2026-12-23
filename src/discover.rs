@@ -313,6 +313,7 @@ static AVATAR_ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::
 /// The project owner's GitHub picture, as the website shows it. Downloaded once (88 px) into the cache folder;
 /// until then, or if it cannot be fetched, the generated logo is used.
 pub fn avatar_tex(ctx: &egui::Context, repo: &str) -> Option<egui::TextureHandle> {
+    // only GitHub has a picture at a fixed address; the others keep the drawn placeholder
     let owner = repo.split('/').next().filter(|o| !o.is_empty() && safe_repo(repo))?.to_string();
     let key = egui::Id::unique(("avatar", owner.to_lowercase()));
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
@@ -464,6 +465,26 @@ impl App {
             _ => label(ui, "Reading your GPU...", 13.5, MUTED),
         }
         ui.add_space(12.0);
+        // any project by its link, also from GitLab and Codeberg
+        let link_id = Id::unique("add_link");
+        let mut link: String = ui.data(|d| d.get_temp(link_id)).unwrap_or_default();
+        let mut add_link = false;
+        ui.horizontal(|ui| {
+            let field = ui.add(egui::TextEdit::singleline(&mut link).desired_width(360.0).margin(egui::Margin::symmetric(10, 8)).hint_text("Project link: github.com, gitlab.com or codeberg.org"));
+            add_link = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            add_link |= compact(ui, "Add", false, !link.trim().is_empty()).clicked();
+        });
+        if add_link {
+            match self.add_by_link(&link) {
+                Ok(name) => {
+                    self.toast(format!("{name} added to Builds"));
+                    link.clear();
+                }
+                Err(e) => self.toast(e),
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(link_id, link));
+        ui.add_space(8.0);
         ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for (k, name) in [(1u8, "NVIDIA"), (2, "AMD"), (3, "All")] {
