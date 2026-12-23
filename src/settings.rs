@@ -154,11 +154,19 @@ impl App {
                         }
                         1 => {
                             module(ui, "Updates", |ui| {
-                                row(ui, "Update installed builds automatically", "When a newer release of an installed build is published, it is installed on start with its SHA-256 checked. Builds made from source are never rebuilt without asking.", |ui| {
+                                row(ui, "Update installed builds automatically", "A newer release of a build you use is installed on start and on Refresh, with its SHA-256 checked.", |ui| {
                                     if toggle(ui, &mut self.cfg.auto_update_builds) {
                                         save = true;
                                     }
                                 });
+                                if self.cfg.auto_update_builds {
+                                    rule(ui);
+                                    row(ui, "Also rebuild your source builds", "If you built a project yourself, its newest commit is compiled without asking. That runs the project's own build commands with your user rights, so only turn this on for projects you trust.", |ui| {
+                                        if toggle(ui, &mut self.cfg.auto_rebuild) {
+                                            save = true;
+                                        }
+                                    });
+                                }
                             });
                             if !self.cfg.removed.is_empty() {
                                 module(ui, "Deleted builds", |ui| {
@@ -170,7 +178,7 @@ impl App {
                                 });
                             }
                             module(ui, "Source builds", |ui| {
-                                label(ui, "Building the newest commit runs the project's own build commands with your user rights, so the launcher asks before every build. It needs Git, Rust and the Visual Studio C++ build tools, about 10 GB of free space and 10 to 30 minutes.", 12.5, MUTED);
+                                label(ui, "Building the newest commit runs the project's own build commands with your user rights, so the launcher asks before every build unless you turn on automatic rebuilding above. It needs Git, Rust and the Visual Studio C++ build tools, about 10 GB of free space and 10 to 30 minutes.", 12.5, MUTED);
                                 ui.add_space(6.0);
                                 label(ui, "Per-build launch arguments, roll back and clean-up live on each build's card on the Builds page.", 12.5, MUTED);
                             });

@@ -666,6 +666,7 @@ impl App {
                     Ok(h) => {
                         self.builds[i].head = Some(h);
                         self.builds[i].head_err = None;
+                        self.maybe_auto_update(i);
                     }
                     Err(e) => self.builds[i].head_err = Some(e),
                 },
@@ -689,7 +690,10 @@ impl App {
                         Ok(tag) => {
                             let first = !self.cfg.active_tag.contains_key(&repos::get(i).id);
                             self.cfg.active_tag.insert(repos::get(i).id.clone(), tag.clone());
-                            self.cfg.active_repo = repos::get(i).id.clone();
+                            // a rebuild that started by itself must not change which project Play starts
+                            if self.cfg.auto_tried.get(&repos::get(i).id) != Some(&tag) || self.cfg.active_repo.is_empty() {
+                                self.cfg.active_repo = repos::get(i).id.clone();
+                            }
                             self.cfg.save();
                             self.builds[i].error = None;
                             self.refresh_installed(i);
@@ -703,6 +707,10 @@ impl App {
                             self.builds[i].error = Some(e.clone());
                             self.notify(ctx, i, format!("{} did not build", repos::get(i).title), e.lines().next().unwrap_or("").to_string(), false);
                         }
+                    }
+                    // the next project that was waiting for its turn
+                    for k in 0..self.builds.len() {
+                        self.maybe_auto_update(k);
                     }
                 }
                 Msg::Update(u) => {
@@ -855,17 +863,42 @@ impl App {
         }
     }
 
-    /// With "update builds automatically" on, newer releases of installed builds install by themselves.
+    /// With "update builds automatically" on, the newest version of what you use arrives by itself:
+    /// a release if you use a release, a new compile if you built it yourself (only with the second switch).
     fn maybe_auto_update(&mut self, i: usize) {
-        if !self.cfg.auto_update_builds || self.builds[i].progress.is_some() || self.running() {
+        if !self.cfg.auto_update_builds || repos::hidden(i) || self.builds[i].progress.is_some() || self.builds[i].src.is_some() || self.running() {
             return;
         }
-        let is_src = self.cfg.active_tag.get(&repos::get(i).id).map(|t| t.starts_with("src-")).unwrap_or(true);
-        if is_src {
-            return; // building from source is never started without asking
+        let repo = repos::get(i);
+        let key = format!("{}/{}", repo.owner, repo.repo).to_lowercase();
+        if matches!(&self.tracker, Some(Ok(t)) if t.taken.iter().any(|(x, _)| *x == key)) {
+            return;
         }
-        if let Some(newer) = self.build_update(i) {
-            self.toast(format!("Updating {} to {}", repos::get(i).title, newer));
+        let Some(is_src) = self.cfg.active_tag.get(&repo.id).map(|t| t.starts_with("src-")) else {
+            return;
+        };
+        let Some(newer) = self.build_update(i) else {
+            return;
+        };
+        // already on disk and not in use means the user went back on purpose
+        let tag = match (&self.builds[i].head, is_src) {
+            (Some(h), true) => format!("src-{}", h.sha),
+            _ => newer.clone(),
+        };
+        if extras::build_folders(&repo.id).iter().any(|d| d.join(net::safe_name(&tag)).is_dir()) {
+            return;
+        }
+        if is_src {
+            // one compile at a time: each one takes about 10 GB and most of the PC
+            if !self.cfg.auto_rebuild || self.builds.iter().any(|b| b.src.is_some()) || self.cfg.auto_tried.get(&repo.id) == Some(&tag) {
+                return;
+            }
+            self.cfg.auto_tried.insert(repo.id.clone(), tag);
+            self.cfg.save();
+            self.toast(format!("Building {} {}", repo.title, newer));
+            self.start_src_build(i);
+        } else {
+            self.toast(format!("Updating {} to {}", repo.title, newer));
             self.update_build(i);
         }
     }

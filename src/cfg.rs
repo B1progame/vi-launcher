@@ -40,6 +40,12 @@ pub struct Config {
     pub intro_classic: bool,
     #[serde(default)]
     pub auto_update_builds: bool,
+    /// Also rebuild builds made from source, without asking. Only counts with auto_update_builds on.
+    #[serde(default)]
+    pub auto_rebuild: bool,
+    /// The commit last built automatically per project, so a failing one is not retried on every start.
+    #[serde(default)]
+    pub auto_tried: std::collections::HashMap<String, String>,
     #[serde(default)]
     pub tour_done: bool,
     #[serde(default)]
